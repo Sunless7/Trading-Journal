@@ -16,3 +16,6 @@ Name your journal on the **Settings** page. Your trades are saved in `trades.jso
 There is also a terminal version: `py trading_journal.py`.
 
 This is built for one person on their own computer. It has no logins, so do not put it online as it is.
+
+## How it was built
+I wrote the stats functions (`functions.py`) and the terminal version (`trading_journal.py`) with AI guidance. The web app was built mostly by AI (Claude).
