@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Calendar{% endblock %}
+{% block content %}
+<h1>Calendar</h1>
+<section class="panel">
+  <div class="month">
+    <a href="{{ url_for('calendar_page', month=previous) }}">&larr; Previous</a>
+    <h2>{{ title }} <span class="{{ month_total | tone }}">{{ month_total | money }}</span></h2>
+    <a href="{{ url_for('calendar_page', month=following) }}">Next &rarr;</a>
+  </div>
+
+  <div class="calendar">
+    {% for name in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
+      <div class="weekday">{{ name }}</div>
+    {% endfor %}
+
+    {% for week in weeks %}
+      {% for day in week %}
+        <div class="day {{ 'outside' if not day.in_month }}
+                    {{ (day.pnl | tone) if day.pnl is not none and day.in_month }}">
+          <span>{{ day.number }}</span>
+          {% if day.count and day.in_month %}
+            <strong>{{ day.pnl | money }}</strong>
+            <small>{{ day.count }} trade{{ "s" if day.count > 1 }}</small>
+          {% endif %}
+        </div>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
