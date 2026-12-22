@@ -1,0 +1,91 @@
+/* Colours are named once here, so you can change the whole look in one place */
+:root {
+  --bg: #0e1116;
+  --panel: #171b23;
+  --line: #262c37;
+  --text: #e7e9ee;
+  --muted: #8b93a3;
+  --accent: #4f8cff;
+  --win: #2fbf71;
+  --loss: #f0555a;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body { display: flex; min-height: 100vh; background: var(--bg); color: var(--text);
+       font-family: "Segoe UI", Arial, sans-serif; }
+
+/* Sidebar */
+nav { width: 210px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--line);
+      padding: 24px 14px; display: flex; flex-direction: column; gap: 6px; }
+.brand { overflow-wrap: anywhere; font-size: 18px; font-weight: 700; margin-bottom: 20px; padding: 0 10px; }
+nav a { color: var(--muted); text-decoration: none; padding: 10px; border-radius: 8px; }
+nav a:hover, nav a.active { background: var(--line); color: var(--text); }
+.button, nav a.button { background: var(--accent); color: white; border: 0; border-radius: 8px;
+      padding: 11px 16px; text-align: center; font: inherit; font-weight: 600; cursor: pointer; }
+nav a.button { margin-top: 14px; }
+
+/* Page */
+main { flex: 1; min-width: 0; padding: 28px; max-width: 1200px; }
+h1 { font-size: 24px; margin-bottom: 20px; }
+h2 { font-size: 15px; margin-bottom: 14px; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.card span, .card small { display: block; color: var(--muted); font-size: 13px; }
+.card strong { display: block; font-size: 26px; margin: 6px 0 2px; }
+.panel { margin-bottom: 14px; overflow-x: auto; }
+.narrow { max-width: 420px; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+
+/* Tables */
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+
+/* Green and red */
+.win, .card strong.win { color: var(--win); }
+.loss, .card strong.loss { color: var(--loss); }
+.empty { color: var(--muted); }
+
+/* Chart */
+.chart { width: 100%; height: auto; color: var(--muted); }
+.chart.win { color: var(--win); }
+.chart.loss { color: var(--loss); }
+.chart polyline { fill: none; stroke: currentColor; stroke-width: 3; stroke-linejoin: round; }
+.chart circle { fill: currentColor; }
+.chart .zero { stroke: var(--line); stroke-dasharray: 6 6; }
+.range { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+
+/* Form */
+.add { display: flex; flex-direction: column; gap: 14px; }
+label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 13px; }
+input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+        padding: 10px; font: inherit; color-scheme: dark; }
+.delete { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px;
+          padding: 4px 10px; cursor: pointer; }
+.delete:hover { color: var(--loss); border-color: var(--loss); }
+
+/* Calendar */
+.month { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.month h2 { margin: 0; }
+.month a { color: var(--accent); text-decoration: none; }
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(70px, 1fr)); gap: 6px; }
+.weekday { color: var(--muted); font-size: 12px; text-align: center; }
+.day { min-height: 82px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; color: var(--text); }
+.day span, .day small { display: block; color: var(--muted); font-size: 12px; }
+.day strong { display: block; margin-top: 8px; font-size: 14px; }
+.day.outside { opacity: 0.3; }
+.day.win { background: rgba(47, 191, 113, 0.14); border-color: var(--win); }
+.day.loss { background: rgba(240, 85, 90, 0.14); border-color: var(--loss); }
+.day.win strong { color: var(--win); }
+.day.loss strong { color: var(--loss); }
+
+/* Narrow windows: sidebar goes on top */
+@media (max-width: 720px) {
+  body { flex-direction: column; }
+  nav { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px; }
+  .brand { width: 100%; margin: 0; }
+  nav a.button { margin: 0; }
+  main { padding: 14px; }
+}

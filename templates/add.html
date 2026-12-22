@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Add trade{% endblock %}
+{% block content %}
+<h1>Add trade</h1>
+<section class="panel narrow">
+  {% for error in errors %}
+    <p class="loss">{{ error }}</p>
+  {% endfor %}
+
+  <form method="post" class="add">
+    <label>Symbol <input name="symbol" value="{{ form.symbol }}" placeholder="Any market or ticker" required></label>
+    <label>P&amp;L ($) <input name="pnl" type="number" step="0.01" value="{{ form.pnl }}" placeholder="Profit, or loss with a minus sign" required></label>
+    <label>Strategy <input name="strategy" list="strategies" value="{{ form.strategy }}" placeholder="Your setup or strategy name" required></label>
+    <datalist id="strategies">
+      {% for name in strategies %}<option value="{{ name }}">{% endfor %}
+    </datalist>
+    <label>Date <input name="date" type="date" value="{{ form.date }}" required></label>
+    <button class="button">Save trade</button>
+  </form>
+</section>
+{% endblock %}

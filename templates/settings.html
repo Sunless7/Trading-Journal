@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<section class="panel narrow">
+  <form method="post" class="add">
+    <label>Journal name <input name="name" value="{{ journal_name }}" maxlength="40" placeholder="Journal"></label>
+    <button class="button">Save</button>
+  </form>
+</section>
+{% endblock %}

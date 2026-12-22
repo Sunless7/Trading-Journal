@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+
+<section class="cards">
+  <div class="card"><span>Total P&amp;L</span><strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong></div>
+  <div class="card"><span>Win rate</span><strong>{{ "%.1f" | format(stats.win_rate) }}%</strong><small>{{ stats.winning_trades }} wins · {{ stats.losing_trades }} losses</small></div>
+  <div class="card"><span>Profit factor</span><strong>{{ stats.profit_factor }}</strong></div>
+  <div class="card"><span>Average win</span><strong class="{{ stats.average_win | tone }}">{{ stats.average_win | money }}</strong></div>
+  <div class="card"><span>Average loss</span><strong class="{{ stats.average_loss | tone }}">{{ stats.average_loss | money }}</strong></div>
+  <div class="card"><span>Trades</span><strong>{{ stats.total_trades }}</strong></div>
+</section>
+
+<section class="panel">
+  <h2>Total P&amp;L over time</h2>
+  {% if chart %}
+    <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" class="chart {{ chart.final | tone }}">
+      <line x1="0" x2="{{ chart.width }}" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}" class="zero"/>
+      <polyline points="{{ chart.line }}"/>
+      {% for p in chart.points if p.day %}
+        <circle cx="{{ p.x }}" cy="{{ p.y }}" r="5"><title>{{ p.day }}: {{ p.value | money }}</title></circle>
+      {% endfor %}
+    </svg>
+    <div class="range"><span>{{ chart.first_day }}</span><span>{{ chart.last_day }}</span></div>
+  {% else %}
+    <p class="empty">Add a trade to see your line.</p>
+  {% endif %}
+</section>
+
+<div class="columns">
+  <section class="panel">
+    <h2>By strategy</h2>
+    <table>
+      <tr><th>Strategy</th><th>Trades</th><th>Wins</th><th>P&amp;L</th></tr>
+      {% for s in strategies %}
+      <tr><td>{{ s.name }}</td><td>{{ s.count }}</td><td>{{ s.wins }}</td><td class="{{ s.pnl | tone }}">{{ s.pnl | money }}</td></tr>
+      {% else %}
+      <tr><td colspan="4" class="empty">Nothing yet.</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Recent trades</h2>
+    <table>
+      <tr><th>Date</th><th>Symbol</th><th>P&amp;L</th></tr>
+      {% for position, trade in recent %}
+      <tr><td>{{ trade.date }}</td><td>{{ trade.symbol | upper }}</td><td class="{{ trade.pnl | tone }}">{{ trade.pnl | money }}</td></tr>
+      {% else %}
+      <tr><td colspan="3" class="empty">Nothing yet.</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+</div>
+{% endblock %}
