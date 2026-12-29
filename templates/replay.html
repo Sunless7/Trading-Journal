@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}{{ session.name }}{% endblock %}
+{% block page %}full{% endblock %}
+{% macro icon(path) %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ path }}"/></svg>{% endmacro %}
+{% block content %}
+<div class="desk">
+  <header>
+    <a href="{{ url_for('backtest') }}" class="back">{{ icon("M15 5l-7 7 7 7") }}Backtest</a>
+    <h1>{{ session.name }}</h1>
+    <div class="tabs" id="frames" role="group" aria-label="Candle size">
+      {% for minutes, name in [(1, "1m"), (2, "2m"), (3, "3m"), (5, "5m"), (15, "15m"), (30, "30m"), (60, "1h"), (240, "4h")] if minutes % session.size == 0 %}<button type="button" value="{{ minutes }}">{{ name }}</button>{% endfor %}
+    </div>
+    {% if others %}
+    <label class="inline-label">Compare <select id="second"><option value="">Nothing</option>{% for other in others %}<option value="{{ other.market }}">{{ other.market }}, {{ other.name }}</option>{% endfor %}</select></label>
+    {% endif %}
+    <details class="menu">
+      <summary>Show</summary>
+      <div>
+        <label class="check"><input type="checkbox" id="smt"> SMT divergences</label>
+        <label class="check"><input type="checkbox" id="opens"> Opening prices: week (WO), midnight (NYM), 8:30, 9:30</label>
+        <label class="check"><input type="checkbox" id="sessions"> Session boxes: Asia, London, AM, lunch, PM</label>
+      </div>
+    </details>
+    <details class="menu">
+      <summary>Help</summary>
+      <div class="help">
+        <p><kbd>Space</kbd> play or pause, <kbd>→</kbd> next candle, <kbd>Delete</kbd> remove a drawing, <kbd>Ctrl</kbd> <kbd>Z</kbd> undo, <kbd>Esc</kbd> stop drawing.</p>
+        <p>Scroll to zoom and drag to look back. Drag the times below to make candles wider or thinner, and the prices on the right to make them taller or flatter. Double-click either one to go back.</p>
+        <p>Right-click the chart for alerts, orders at that price, and the chart settings. <kbd>Alt</kbd> <kbd>R</kbd> resets the view, <kbd>Alt</kbd> <kbd>A</kbd> adds an alert.</p>
+        <p><strong>How candles move:</strong> your price file only has the open, high, low and close of each {{ session.size }} minute{{ "s" if session.size != 1 }}. Every candle ends up exactly right, but the moves inside {{ "one minute" if session.size == 1 else "it" }} are made up.</p>
+        <p><strong>How orders get filled:</strong> if one candle reaches both your stop and your target, you get the stop. Real trades can get worse prices than this.</p>
+        <p><strong>Accounts:</strong> the total loss limit is checked all the time, also with an open trade. If it follows your balance, it moves up at 18:00 and stops at your starting balance. The daily limit only stops you for that day.</p>
+        <p><strong>SMT</strong> marks a new high or low in one market that the other one didn't make. A line above two highs is bearish, below two lows is bullish. It shows up 3 candles later, once the turning point is clear. It's a sign to look closer, not a signal to trade.</p>
+        <p><strong>Contracts:</strong> index futures switch to a new contract in March, June, September and December. A dashed line shows where, and an open trade gets closed just before it.</p>
+      </div>
+    </details>
+    <button type="button" class="plain" id="open-settings">Chart settings</button>
+    <button type="button" class="plain" id="mode">Light or dark</button>
+  </header>
+
+  <aside class="toolbar" aria-label="Drawing tools">
+    {% for tool, name, path in [
+        ("cursor", "Mouse", "M12 3v18M3 12h18"),
+        ("line", "Trend line (Alt+T)", "M5 19L19 5M3 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0"),
+        ("ray", "Horizontal ray (Alt+J)", "M7 12h14M3 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0"),
+        ("level", "Horizontal line (Alt+H)", "M2 12h7M15 12h7M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"),
+        ("upright", "Vertical line (Alt+V)", "M12 2v7M12 15v7M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"),
+        ("box", "Rectangle", "M4 6h16v12H4z"),
+        ("fib", "Fib retracement", "M4 4h16M4 10h16M4 14.5h16M4 20h16"),
+        ("long", "Plan a long trade", "M4 13h16M4 13V4h16v9M4 13v6h16v-6M12 10.5V6M9.8 8L12 5.8 14.2 8"),
+        ("short", "Plan a short trade", "M4 11h16M4 11V5h16v6M4 11v9h16v-9M12 13.5V18M9.8 16l2.2 2.2 2.2-2.2"),
+        ("brush", "Brush", "M4 20c3 0 4-1 4-3a2.5 2.5 0 0 1 4.5-1.500L20 6l-2-2-9 8.500"),
+        ("text", "Text", "M5 7V4.500h14V7M12 4.500v15M9 19.500h6"),
+        ("ruler", "Measure", "M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2.500 2.500M13 6l2 2")] %}
+    <button type="button" data-tool="{{ tool }}" aria-label="{{ name }}" title="{{ name }}">{{ icon(path) }}</button>
+    {% endfor %}
+    <hr>
+    <button type="button" id="magnet" aria-label="Magnet: snap to candles" title="Magnet: snap to candles">{{ icon("M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4") }}</button>
+    <button type="button" id="hide" aria-label="Hide drawings" title="Hide drawings">{{ icon("M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6zM9.500 12a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0M4 20L20 4") }}</button>
+    <button type="button" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)">{{ icon("M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3") }}</button>
+    <button type="button" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)">{{ icon("M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3") }}</button>
+    <button type="button" id="wipe" aria-label="Delete all drawings" title="Delete all drawings">{{ icon("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5") }}</button>
+  </aside>
+
+  <section class="charts" id="charts">
+    <div class="pane"><p></p><canvas role="img" aria-label="Candle chart of {{ contract.name }}. The panel on the right shows the current price."></canvas></div>
+    <div class="pane second" hidden><p></p><canvas role="img" aria-label="Candle chart of the market you compare with"></canvas></div>
+    <div class="picked" id="picked" role="group" aria-label="Selected drawing" hidden>
+      {% for color, name in [("#8f7cff", "Purple"), ("#3f8fe0", "Blue"), ("#2fae93", "Green"), ("#ee6f5c", "Red"), ("#d9982b", "Yellow"), ("#8c889f", "Gray")] %}
+      <button type="button" class="swatch" data-color="{{ color }}" style="--swatch: {{ color }}" aria-label="{{ name }}" title="{{ name }}"></button>
+      {% endfor %}
+      <button type="button" class="button" id="trade-this">Place this order</button>
+      <button type="button" class="plain" id="edit-text">Edit</button>
+      <button type="button" class="plain" id="remove">Delete</button>
+    </div>
+    <div class="on-chart" id="sides" hidden><button type="button" class="sell">Sell</button><button type="button" class="buy">Buy</button></div>
+    <p class="message" id="message" role="status"></p>
+  </section>
+
+  <section class="ticket" aria-label="Practice order">
+    <div><span>{{ session.contract }}, ${{ contract.point }} a point</span><strong class="figure" id="price">–</strong></div>
+    <div id="account" hidden>
+      <div><span>Balance</span><strong class="figure" id="balance"></strong></div>
+      <div class="limit good" id="to-target"><span>Profit target</span><b id="to-target-text"></b><i></i></div>
+      <div class="limit" id="to-loss"><span>Total loss limit</span><b id="to-loss-text"></b><i></i></div>
+      <div class="limit" id="to-daily"><span>Loss limit today</span><b id="to-daily-text"></b><i></i></div>
+      <span id="account-note"></span>
+    </div>
+    <div id="ended" hidden>
+      <strong id="ended-text"></strong>
+      <button type="button" class="button" id="again">Start a new account</button>
+      <button type="button" class="button quiet" id="change-rules">Change the rules</button>
+    </div>
+    <div id="flat">
+      <div class="tabs" id="kinds" role="group" aria-label="Kind of order"><button type="button" value="Market" aria-pressed="true">Market</button><button type="button" value="Limit" aria-pressed="false">Limit</button><button type="button" value="Stop" aria-pressed="false">Stop</button></div>
+      <label id="order-price-box" hidden>Price <input type="number" id="order-price" step="{{ contract.tick }}"></label>
+      <label for="size">Contracts</label>
+      <div class="count"><button type="button" data-add="-1" aria-label="One less">−</button><input type="number" id="size" min="1" max="1000" step="1" value="1"><button type="button" data-add="1" aria-label="One more">+</button></div>
+      <div class="exit"><label class="check"><input type="checkbox" id="use-stop" checked> Stop loss</label><input type="number" id="stop-points" min="0" step="any" value="{{ contract.stop }}" aria-label="Stop loss in points"><span>points</span></div>
+      <div class="exit"><label class="check"><input type="checkbox" id="use-target" checked> Take profit</label><input type="number" id="target-points" min="0" step="any" value="{{ contract.stop * 2 }}" aria-label="Take profit in points"><span>points</span></div>
+      <span id="risk"></span>
+      <div class="sides"><button type="button" class="sell">Sell</button><button type="button" class="buy">Buy</button></div>
+    </div>
+    <div id="pending" hidden>
+      <strong id="pending-text"></strong>
+      <button type="button" class="button quiet" id="cancel">Cancel order</button>
+    </div>
+    <div id="held" hidden>
+      <div><span id="held-text"></span><strong class="figure" id="open-pnl"></strong></div>
+      <button type="button" class="button" id="close">Close trade</button>
+      <button type="button" class="button quiet" id="half">Close half</button>
+      <button type="button" class="button quiet" id="even">Stop to entry</button>
+    </div>
+    <div class="pair" id="brackets" hidden>
+      <label>Stop price <input type="number" id="stop-price" step="{{ contract.tick }}"></label>
+      <label>Target price <input type="number" id="target-price" step="{{ contract.tick }}"></label>
+      <span>You can also drag SL and TP on the chart.</span>
+    </div>
+    <div class="session"><span>This session</span><strong id="total"></strong>
+      <button type="button" class="plain" id="set-account">Account settings</button></div>
+  </section>
+
+  <footer>
+    <details class="menu up">
+      <summary>Go to</summary>
+      <div>
+        <button type="button" class="button quiet" id="choose">Pick a candle on the chart</button>
+        <button type="button" class="button quiet" id="open">Next 9:30 open</button>
+        <label>Day and time (New York) <input type="datetime-local" id="jump-to"></label>
+        <button type="button" class="button" id="jump">Go</button>
+      </div>
+    </details>
+    <button type="button" class="play" id="play" aria-label="Play" aria-pressed="false" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M8 5l11 7-11 7z"/><path class="off" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+    <button type="button" class="play quiet" id="next" aria-label="Next candle" title="Next candle (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM16 5h3v14h-3z"/></svg></button>
+    <label class="inline-label">Speed <select id="speed">{% for seconds, name in [("60", "1 minute"), ("20", "20 seconds"), ("10", "10 seconds"), ("5", "5 seconds"), ("3", "3 seconds"), ("1", "1 second"), ("0.4", "0.4 seconds"), ("0.15", "0.15 seconds")] %}<option value="{{ seconds }}">{{ name }} a candle</option>{% endfor %}</select></label>
+    <button type="button" class="plain" id="newest">Newest candle</button>
+    <button type="button" class="button quiet" id="show-results" aria-expanded="false" aria-controls="results">Results</button>
+    <strong class="clock" id="clock">Loading prices…</strong>
+  </footer>
+
+  <section class="results" id="results" aria-label="Results" hidden><div id="results-list">{% include "replay_results.html" %}</div></section>
+</div>
+<div class="context" id="context" role="menu" tabindex="-1" aria-label="Chart menu" hidden></div>
+
+<dialog class="window" id="chart-settings" aria-labelledby="settings-title">
+  <header><h2 id="settings-title">Settings</h2><button type="button" class="plain settings-close" aria-label="Close">✕</button></header>
+  <div class="settings-body">
+    <div class="settings-tabs" role="tablist" aria-label="Settings"></div>
+    <div class="settings-pages">
+      <div data-tab="Account" hidden>
+        <h3>Practice account</h3>
+        <label class="setting"><span>Fill in from</span><select id="rule-preset"><option value="">Choose…</option>{% for key, item in accounts.items() %}<option value="{{ key }}">{{ item.name }}</option>{% endfor %}<option value="none">No account</option></select></label>
+        <label class="setting"><span>Starting balance ($)</span><input type="number" id="rule-balance" min="1" max="100000000" step="any"></label>
+        <h3>Rules</h3>
+        <p class="hint">Leave a rule empty to turn it off.</p>
+        <label class="setting"><span>Profit target ($)</span><input type="number" id="rule-target" min="0.01" max="100000000" step="any"></label>
+        <label class="setting"><span>Total loss limit ($)</span><input type="number" id="rule-loss" min="0.01" max="100000000" step="any"></label>
+        <label class="setting"><span>That limit</span><select id="rule-trail"><option value="day">Follows your balance each day</option><option value="fixed">Never moves</option></select></label>
+        <label class="setting"><span>Daily loss limit ($)</span><input type="number" id="rule-daily" min="0.01" max="100000000" step="any"></label>
+        <label class="setting"><span>Most contracts</span><input type="number" id="rule-minis" min="1" max="1000" step="1"><small>NQ or ES. You can trade 10 times as many MNQ or MES.</small></label>
+        <label class="setting"><span>Best day at most</span><input type="number" id="rule-best_day" min="1" max="100" step="any"><small>% of your profit</small></label>
+        <label class="setting"><span>Least days with trades</span><input type="number" id="rule-min_days" min="1" max="100" step="1"></label>
+        <label class="check"><input type="checkbox" id="rule-flat"> Close everything at 16:10 New York time</label>
+        <p class="hint">The 50K, 100K and 150K rules are <a href="https://help.topstep.com/en/articles/8284197-what-is-the-trading-combine" target="_blank" rel="noopener noreferrer">Topstep's</a>, where the daily limit is optional. The 25K rules come from <a href="https://tradeify.co/post/best-futures-prop-firm-accounts-for-small-account-traders" target="_blank" rel="noopener noreferrer">Tradeify's blog</a>. Read in December 2026. Firms change their rules, so check yours and change the numbers here.</p>
+        <p class="hint">If you change something, OK starts a fresh account. Your old practice trades stay in Results but don't count for it.</p>
+        <button type="button" class="button quiet settings-fresh">Start a fresh account</button>
+      </div>
+    </div>
+  </div>
+  <p class="settings-error" role="alert"></p>
+  <footer><select class="settings-look" aria-label="Chart template"></select><button type="button" class="button quiet settings-cancel">Cancel</button><button type="button" class="button settings-ok" autofocus>OK</button></footer>
+</dialog>
+
+<dialog class="window" id="list" aria-labelledby="list-title">
+  <header><h2 id="list-title"></h2><button type="button" class="plain" id="list-close" aria-label="Close">✕</button></header>
+  <div class="list-body"><table id="list-rows"></table></div>
+</dialog>
+<script type="application/json" id="setup">{{ setup | tojson }}</script>
+<script src="{{ url_for('static', filename='market.js') }}" defer></script>
+<script src="{{ url_for('static', filename='drawings.js') }}" defer></script>
+<script src="{{ url_for('static', filename='settings.js') }}" defer></script>
+<script src="{{ url_for('static', filename='replay.js') }}" defer></script>
+{% endblock %}

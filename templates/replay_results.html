@@ -1,0 +1,26 @@
+{# The results under the replay. This also gets sent back each time a practice trade is saved #}
+<section class="cards six" aria-label="Results of this session">
+  <div class="card"><div><span>Net P&amp;L</span><strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong></div></div>
+  <div class="card"><div><span>Trades</span><strong>{{ stats.total_trades }}</strong></div></div>
+  <div class="card"><div><span>Win rate</span><strong>{{ "%.0f" | format(stats.win_rate) }}%</strong></div></div>
+  <div class="card"><div><span>Profit factor</span><strong>{{ stats.profit_factor }}</strong></div></div>
+  <div class="card"><div><span>Average R</span><strong>{{ stats.average_r | r }}</strong></div></div>
+  <div class="card"><div><span>Max drawdown</span><strong class="{{ stats.max_drawdown | tone }}">{{ stats.max_drawdown | money }}</strong></div></div>
+</section>
+<section class="panel">
+  <h2>Practice trades</h2>
+  {% if trades %}
+  <div class="scroll"><table>
+    <tr><th>Opened</th><th>Side</th><th class="number">Contracts</th><th class="number">Entry</th><th class="number">Exit</th><th>Closed by</th><th class="number">R</th><th class="number">P&amp;L</th><th></th></tr>
+    {% for trade in trades %}
+    <tr><td class="nowrap">{{ trade.date }} {{ trade.time }}</td><td>{{ trade.side }}</td><td class="number">{{ trade.size }}</td>
+      <td class="number">{{ "{:,.2f}".format(trade.entry) }}</td><td class="number">{{ "{:,.2f}".format(trade.exit) }}</td>
+      <td>{{ "You" if trade.reason == "Closed" else trade.reason }}</td><td class="number">{{ trade | r_multiple | r }}</td>
+      <td class="number {{ trade.pnl | tone }}">{{ trade.pnl | money }}</td>
+      <td class="number"><form method="post" action="{{ url_for('remove_practice_trade', session_id=session.id, trade_id=trade.id) }}" class="inline"
+            onsubmit="return confirm('Delete this practice trade? You can\'t undo this.')">
+        <button class="delete small" aria-label="Delete the practice trade from {{ trade.date }} {{ trade.time }}">Delete</button></form></td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<p class="empty">Your practice trades show up here as soon as you close one.</p>{% endif %}
+</section>

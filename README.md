@@ -6,6 +6,10 @@ A free trading journal that runs on your own computer. Built with Python and Fla
   month, year or in total, in dark or light mode
 - **Trades**: log side, size, prices, risk, mistakes and notes, then search and edit them
 - **Chart screenshots**: crop your screen with PrtSc, paste it into a trade with Ctrl+V, and see it in your trade list
+- **Backtest**: a full-window replay of old NQ, MNQ, ES and MES prices with moving candles, drawing tools, market, limit
+  and stop orders, stops and targets you can drag, and a second market next to it with SMT divergences marked.
+  Right-click the chart for alerts, orders and settings, or practice on a funded-style account with a balance, a profit
+  target and loss limits
 - **Import**: load closed trades from TradingView's exports (one tab or all of them) or another broker's CSV file
 - **Calendar**: every day's result, weekly totals, and a page per day with your own note
 - **Reports**: compare strategies, symbols, weekdays, time of day, long and short, and mistakes
@@ -22,6 +26,11 @@ A free trading journal that runs on your own computer. Built with Python and Fla
 Name your journal on the **Settings** page. Your trades are saved in `trades.json`, your daily notes in `notes.json`
 and your chart pictures in the `screenshots` folder, all on your own computer. Copy those three somewhere safe to
 back up your journal.
+
+## Backtesting
+Prices are not part of this project. The **Backtest** page shows where to get free ones and reads the CSV files.
+They are saved in the `prices` folder and your practice trades in `backtests.json`, both only on your own computer.
+Times are New York time.
 
 There is also a terminal version: `py trading_journal.py`.
 

@@ -9,7 +9,7 @@
   <script src="{{ url_for('static', filename='chart.js') }}" defer></script>
   <script src="{{ url_for('static', filename='screenshots.js') }}" defer></script>
 </head>
-<body>
+<body class="{% block page %}{% endblock %}">
   <!-- The sidebar is written once here and shows on every page -->
   <nav>
     <div class="brand">{{ journal_name }}</div>
@@ -21,6 +21,7 @@
         ("trade_log", "Trades", "M4 6h16M4 12h16M4 18h10"),
         ("calendar_page", "Calendar", "M4 6h16v14H4zM4 11h16M8 3v5M16 3v5"),
         ("reports", "Reports", "M5 20v-8M12 20V4M19 20v-12"),
+        ("backtest", "Backtest", "M4 5v5h5M4.6 10A8 8 0 1 1 4 13M10 9.5v6l5-3z"),
         ("settings", "Settings", "M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4")] %}
       <a href="{{ url_for(page) }}" {% if request.endpoint == page %}class="active" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ name }}</a>
     {% endfor %}

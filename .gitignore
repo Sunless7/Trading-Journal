@@ -2,6 +2,8 @@
 trades.json
 notes.json
 deleted.json
+backtests.json
+prices/
 screenshots/
 *.tmp
 settings.json

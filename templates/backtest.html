@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Backtest{% endblock %}
+{% block content %}
+<h1>Backtest</h1>
+{% if errors %}<div class="errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
+{% for file in saved %}
+<p class="done" role="status">{{ file.name }}: saved {{ "{:,}".format(file.count) }} candles of {{ file.size }} minute{{ "s" if file.size != 1 }} for {{ markets[file.market] }}, {{ file.first | nice_date }} to {{ file.last | nice_date }}.
+  {% if file.skipped %}{{ file.skipped }} line{{ "s" if file.skipped != 1 }} couldn't be read and {{ "were" if file.skipped != 1 else "was" }} skipped.{% endif %}</p>
+{% endfor %}
+
+<div class="columns">
+  {% if prices %}
+  <section class="panel">
+    <h2>Start a session</h2>
+    <form method="post" action="{{ url_for('start_backtest') }}" class="add">
+      <div class="fields four">
+        <label>Contract
+          <select name="contract">
+            {% for code, info in contracts.items() if info.prices in have %}
+            <option value="{{ code }}" {{ "selected" if typed.contract == code }}>{{ code }}, ${{ info.point }} a point</option>
+            {% endfor %}
+          </select></label>
+        <label>Start at (New York time)
+          <select name="start">
+            {% for key, name in [("new_york", "9:30, New York open"), ("london", "3:00, London"), ("day", "18:00, the evening before")] %}
+            <option value="{{ key }}" {{ "selected" if typed.start == key }}>{{ name }}</option>
+            {% endfor %}
+          </select></label>
+        <label>Day <input type="date" name="date" value="{{ typed.date }}" min="{{ prices | map(attribute='first') | min }}" max="{{ prices | map(attribute='last') | max }}"></label>
+        <label>Fees per contract ($) <input type="number" name="fees" min="0" step="any" value="{{ typed.fees }}" placeholder="0">
+          <small>For buying and selling together</small></label>
+      </div>
+      <label>Account
+        <select name="account"><option value="">No account, only count profit and loss</option>
+          {% for key, item in accounts.items() %}<option value="{{ key }}" {{ "selected" if typed.account == key }}>{{ item.name }}{% if item.target %}: make ${{ "{:,}".format(item.target) }}, lose less than ${{ "{:,}".format(item.loss) }}{% endif %}</option>{% endfor %}</select>
+        <small>You can change the balance and every rule later, in the chart settings.</small></label>
+      <label>Name <input name="name" maxlength="60" value="{{ typed.name }}" placeholder="For example: SMT at the open"></label>
+      <div class="actions"><button class="button">Start on this day</button>
+        <button class="button quiet" name="day" value="random">Pick a random day</button></div>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="panel">
+    <h2>{{ "Add more prices" if prices else "First, get some prices" }}</h2>
+    <ol class="steps">
+      <li>Open the free price pages for <a href="https://trading-commodity.com/download/nq/" target="_blank" rel="noopener noreferrer">NQ</a> and <a href="https://trading-commodity.com/download/es/" target="_blank" rel="noopener noreferrer">ES (S&amp;P 500)</a>.</li>
+      <li>On each page choose <strong>1 minute</strong> and <strong>Last 3 months</strong>, then press <strong>Download intraday CSV</strong>.</li>
+      <li>Add both files here.</li>
+    </ol>
+    <form method="post" action="{{ url_for('add_prices') }}" enctype="multipart/form-data" class="add"
+          onsubmit="const b = this.querySelector('button'); b.disabled = true; b.textContent = 'Reading prices…'">
+      <label>Price files (CSV or zip) <input type="file" name="files" accept=".csv,.txt,.zip" multiple required></label>
+      <label>Market
+        <select name="contract"><option value="">Find it from the file name</option>
+          {% for code, info in contracts.items() %}<option value="{{ code }}">{{ code }}, {{ info.name }}</option>{% endfor %}</select></label>
+      <div class="actions"><button class="button {{ 'quiet' if prices }}">Add prices</button></div>
+    </form>
+    <p class="hint">MNQ moves the same as NQ, and MES the same as ES, so the big contract's file works for both. Files from other sites and TradingView's chart data work too, if times without a time zone are New York time.</p>
+  </section>
+</div>
+
+{% if sessions %}
+<section class="panel spaced">
+  <h2>Your sessions</h2>
+  <div class="scroll"><table>
+    <tr><th>Name</th><th>Contract</th><th>Account</th><th>Started</th><th class="number">Trades</th><th class="number">Win rate</th><th class="number">Profit factor</th><th class="number">P&amp;L</th><th></th></tr>
+    {% for session in sessions %}
+    <tr><td><strong>{{ session.name }}</strong></td><td>{{ session.contract }}</td>
+      <td class="nowrap">{% if session.account %}${{ "{:,.2f}".format(session.balance) }}{% if session.status %} <span class="{{ 'win' if session.status == 'passed' else 'loss' }}">{{ session.status | capitalize }}</span>{% endif %}{% else %}None{% endif %}</td>
+      <td class="nowrap">{{ session.started }}</td>
+      <td class="number">{{ session.stats.total_trades }}</td><td class="number">{{ "%.0f" | format(session.stats.win_rate) }}%</td>
+      <td class="number">{{ session.stats.profit_factor }}</td><td class="number {{ session.stats.total_pnl | tone }}">{{ session.stats.total_pnl | money }}</td>
+      <td class="number"><a href="{{ url_for('replay', session_id=session.id) }}" aria-label="Open {{ session.name }}">Open</a>
+        <form method="post" action="{{ url_for('remove_backtest', session_id=session.id) }}" class="inline"
+              onsubmit="return confirm('Delete this session and its {{ session.stats.total_trades }} practice trades? You can\'t undo this.')">
+          <button class="delete small" aria-label="Delete {{ session.name }}">Delete</button></form></td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endif %}
+
+{% if prices %}
+<section class="panel spaced">
+  <h2>Prices you have</h2>
+  <div class="scroll"><table>
+    <tr><th>Market</th><th>Works for</th><th>Candles</th><th>From</th><th>To</th><th class="number">Days</th><th></th></tr>
+    {% for row in prices %}
+    <tr><td><strong>{{ markets[row.market] }}</strong></td>
+      <td>{% for code, info in contracts.items() if info.prices == row.market %}{{ code }}{{ ", " if not loop.last }}{% endfor %}</td>
+      <td>{{ row.size }} min</td><td>{{ row.first }}</td><td>{{ row.last }}</td><td class="number">{{ row.days }}</td>
+      <td class="number"><form method="post" action="{{ url_for('remove_prices', market=row.market, size=row.size) }}" class="inline"
+            onsubmit="return confirm('Delete these prices? Your practice trades stay, but you need the prices to continue a session.')">
+        <button class="delete small" aria-label="Delete {{ markets[row.market] }} prices">Delete</button></form></td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endif %}
+<p class="hint spaced">Practice trades stay on this page. They don't count in your dashboard, reports or score.</p>
+{% endblock %}

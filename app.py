@@ -5,6 +5,10 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
 
+from backtest import (ACCOUNTS, BIGGEST_PRICES, CONTRACTS, MARKETS, SECOND_CHART, SIZES, STARTS, PriceProblem,
+                      account_balance, clean_account, delete_practice_trade, delete_prices, delete_session, find_session, list_prices, load_prices,
+                      load_sessions, new_session, read_price_uploads, save_drawings, save_progress,
+                      session_results, smallest_size, start_account)
 from importer import (BIGGEST, KNOWN_NAMES, FileProblem, build_trades, guess_columns, import_kind, past_imports,
                       read_files, split_known)
 from journal_data import (SCREENSHOT_NAME, SCREENSHOTS_FOLDER, build_calendar, build_chart, clear_journal,
@@ -419,6 +423,8 @@ def show_import_start(error=None, code=200):
 
 @app.errorhandler(413)
 def file_too_big(error):
+    if request.path.startswith("/backtest"):
+        return show_backtest(errors=["That's more than 200 MB. Add fewer files at a time, or a shorter time."]), 413
     if not request.path.startswith("/import"):
         return render_template("problem.html", errors=["Those pictures are too big together. Add fewer at a time."]), 413
     return show_import_start("That's more than 10 MB. Choose fewer files, or export a shorter time.", 413)
@@ -504,6 +510,140 @@ def undo_import(import_id):  # Removes every trade that came from one import
     save_trades(kept)
     delete_screenshots(sorted(set(screenshot_names(trades_list)) - set(screenshot_names(kept))))
     return redirect(url_for("import_page"))
+
+
+# ---------- Backtesting ----------
+
+def show_backtest(saved=(), errors=()):
+    prices = list_prices()
+    rows = [{**session, "stats": session_results(session), "balance": account_balance(session)} for session in reversed(load_sessions())]
+    return render_template("backtest.html", prices=prices, sessions=rows, contracts=CONTRACTS, markets=MARKETS,
+                           have={row["market"] for row in prices}, accounts=ACCOUNTS, saved=saved, errors=errors, typed=request.form)
+
+
+@app.route("/backtest")
+def backtest():
+    return show_backtest()
+
+
+@app.route("/backtest/prices", methods=["POST"])
+def add_prices():
+    request.max_content_length = BIGGEST_PRICES  # Price files are much bigger than anything else you add
+    uploads = [(file.filename, file.stream) for file in request.files.getlist("files") if file.filename]
+    picked = request.form.get("contract")
+    if not uploads:
+        return show_backtest(errors=["Choose a price file first."])
+    saved, errors = read_price_uploads(uploads, picked if picked in CONTRACTS else None)
+    return show_backtest(saved, errors)
+
+
+@app.route("/backtest/prices/<market>/<int:size>")
+def prices(market, size):  # The replay page asks for a few days at a time
+    if market not in MARKETS or size not in SIZES:
+        abort(404)
+    days = {name: parse_date(request.args.get(name, "")) for name in ("until", "after", "before")}
+    days = {name: day.isoformat() for name, day in days.items() if day}
+    if len(days) != 1:
+        abort(400)
+    return load_prices(market, size, count=max(1, min(request.args.get("count", 5, int), 60)), **days)
+
+
+@app.route("/backtest/prices/<market>/<int:size>/delete", methods=["POST"])
+def remove_prices(market, size):
+    if market not in MARKETS or size not in SIZES:
+        abort(404)
+    delete_prices(market, size)
+    return redirect(url_for("backtest"))
+
+
+@app.route("/backtest/new", methods=["POST"])
+def start_backtest():
+    contract, start = request.form.get("contract"), request.form.get("start")
+    day = None if request.form.get("day") == "random" else parse_date(request.form.get("date", ""))
+    account = request.form.get("account", "")
+    errors = []
+    if contract not in CONTRACTS or start not in STARTS or account and account not in ACCOUNTS:
+        abort(400)
+    if day is None and request.form.get("day") != "random":
+        errors.append("Pick a day to start on.")
+    try:
+        fees = float(request.form.get("fees") or 0)
+    except ValueError:
+        fees = math.nan
+    if not 0 <= fees <= 1000:
+        errors.append("Fees must be a number, like 1.24")
+    if not errors:
+        try:
+            session = new_session(request.form.get("name", "").strip()[:60], contract, day, start, fees,
+                                  clean_account(ACCOUNTS[account]) if account else None)
+            return redirect(url_for("replay", session_id=session["id"]))
+        except PriceProblem as problem:
+            errors.append(str(problem))
+    return show_backtest(errors=errors)
+
+
+@app.route("/backtest/<session_id>")
+def replay(session_id):
+    session = find_session(session_id)
+    if session is None:
+        abort(404)
+    contract = CONTRACTS[session["contract"]]
+    others = [{"market": market, "name": MARKETS[market], "size": smallest_size(market)}
+              for market in MARKETS if market != contract["prices"] and smallest_size(market)]
+    # Older sessions don't have everything in the first line yet
+    setup = {"part": None, "order": None, "drawings": [], "account": None, "account_from": 0, "status": "", **session,
+             "per_mini": 10 if session["contract"].startswith("M") else 1,  # 10 micros count as 1 big contract
+             "market": contract["prices"], "point": contract["point"], "tick": contract["tick"],
+             "others": others, "accounts": ACCOUNTS, "second": SECOND_CHART[contract["prices"]]}
+    return render_template("replay.html", session=session, contract=contract, setup=setup, others=others, accounts=ACCOUNTS,
+                           stats=session_results(session), trades=session["trades"][::-1])
+
+
+@app.route("/backtest/<session_id>/save", methods=["POST"])
+def save_backtest(session_id):  # Sends back the new results, so the page can show them right away
+    try:
+        session = save_progress(session_id, request.get_json(silent=True) or {})
+    except (ValueError, KeyError, TypeError, OverflowError):
+        abort(400)
+    if session is None:
+        abort(404)
+    return render_template("replay_results.html", session=session, stats=session_results(session),
+                           trades=session["trades"][::-1])
+
+
+@app.route("/backtest/<session_id>/drawings", methods=["POST"])
+def save_chart_drawings(session_id):
+    try:
+        session = save_drawings(session_id, request.get_json(silent=True))
+    except (ValueError, KeyError, TypeError):
+        abort(400)
+    if session is None:
+        abort(404)
+    return "", 204
+
+
+@app.route("/backtest/<session_id>/account", methods=["POST"])
+def new_account(session_id):
+    try:
+        session = start_account(session_id, (request.get_json(silent=True) or {})["account"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        abort(400)
+    if session is None:
+        abort(404)
+    return "", 204
+
+
+@app.route("/backtest/<session_id>/delete", methods=["POST"])
+def remove_backtest(session_id):
+    delete_session(session_id)
+    return redirect(url_for("backtest"))
+
+
+@app.route("/backtest/<session_id>/trades/<trade_id>/delete", methods=["POST"])
+def remove_practice_trade(session_id, trade_id):
+    if delete_practice_trade(session_id, trade_id) is None:
+        abort(404)
+    return redirect(url_for("replay", session_id=session_id, _anchor="results"))
 
 
 @app.route("/settings", methods=["GET", "POST"])

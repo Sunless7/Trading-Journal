@@ -13,7 +13,7 @@
 
 <section class="panel narrow">
   <h2>Reset journal</h2>
-  <p>Start again with an empty journal. This deletes your {{ trade_count }} trade{{ "s" if trade_count != 1 }}, {{ note_count }} daily note{{ "s" if note_count != 1 }} and journal name.</p>
+  <p>Start again with an empty journal. This deletes your {{ trade_count }} trade{{ "s" if trade_count != 1 }}, {{ note_count }} daily note{{ "s" if note_count != 1 }} and journal name. Backtesting stays as it is.</p>
   <form method="post" action="{{ url_for('clear') }}" class="spaced"
         onsubmit="return confirm('Reset your journal? This deletes all trades, daily notes and the journal name. You can put them back afterwards.')">
     <input type="hidden" name="what" value="everything">
