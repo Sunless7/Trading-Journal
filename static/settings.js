@@ -76,7 +76,7 @@ const SETTINGS = {
     ["title", "Appearance"],
     ["check", "orders", "Positions and orders"],
     ["check", "reverse", "Reverse position button"],
-    ["check", "preview", "Show a market order on the chart before you send it"],
+    ["check", "preview", "Bring the order label back after every trade"],
     ["pick", "positionText", "Profit of a position", { options: { money: "Money", points: "Points", none: "Hidden" } }],
     ["pick", "bracketText", "Stop loss and take profit", { options: { money: "Money", points: "Points", none: "Hidden" } }],
     ["check", "marks", "Marks where you got in and out"],

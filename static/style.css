@@ -332,7 +332,7 @@ kbd { background: var(--raised); border-radius: 4px; padding: 1px 6px; font: inh
 .charts .message { position: absolute; z-index: 2; bottom: 36px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 80%; padding: 8px 16px; background: var(--raised); border: 1px solid var(--edge); border-radius: 9px; }
 .charts .message:empty { display: none; }
 
-.ticket { grid-area: ticket; padding: 14px; overflow-y: auto; }
+.ticket { grid-area: ticket; padding: 14px; overflow-y: auto; scrollbar-width: thin; }
 .ticket, .ticket > div:not(.pair) { display: flex; flex-direction: column; gap: 11px; }
 .ticket > div:first-child, #held > div { display: block; }
 .ticket span { color: var(--muted); font-size: 13px; display: block; }
@@ -344,7 +344,9 @@ kbd { background: var(--raised); border-radius: 4px; padding: 1px 6px; font: inh
 .count button { border: 0; border-radius: 8px; background: var(--raised); color: var(--text); font: inherit; font-size: 18px; cursor: pointer; }
 .count button:hover { background: var(--line); }
 .count input { text-align: center; }
-.exit { display: grid; grid-template-columns: 1fr 64px auto; align-items: center; gap: 7px; }
+.exit { display: grid; grid-template-columns: 1fr 60px auto; align-items: center; gap: 5px; white-space: nowrap; }
+.exit .check { gap: 6px; }
+.exit input { padding-left: 7px; padding-right: 4px; }
 .exit input:disabled { opacity: 0.45; }
 .limit { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; font-size: 13px; }
 .limit b { font-weight: 600; font-variant-numeric: tabular-nums; }

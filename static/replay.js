@@ -190,11 +190,44 @@ function startReplay(desk, setup) {
     return { count, ...points };
   }
 
+  // ----- The label on the chart for an order you didn't send yet -----
+  // It shows what is filled in on the right. Dragging it changes the numbers there
+  const plan = { open: false, side: "Long" };
+  const planKind = () => desk.querySelector("#kinds [aria-pressed=true]").value;
+  const planPrice = () => (planKind() === "Market" ? live() : roundTo(Number(find("order-price").value), tick));
+  const planShown = () => plan.open && picks.orders && !position && !order && !status;
+  const planPoints = (name) => (find(`use-${name}`).checked ? Number(find(`${name}-points`).value) || 0 : 0);
+
+  function openPlan() {
+    plan.open = true;
+    if (planKind() !== "Market") {  // Starts a little away from the price, on the side where this order works
+      const chart = charts[0], below = (plan.side === "Long") === (planKind() === "Limit");
+      const away = Math.max(tick * 4, (chart.high - chart.low) * 0.12 || 0);
+      find("order-price").value = roundTo(live() + (below ? -away : away), tick);
+    }
+    wake();
+  }
+  function sideOfPlan() {  // Below the price a limit order buys and a stop order sells. Above it is the other way around
+    if (planKind() !== "Market" && planPrice() !== live()) plan.side = (planPrice() < live()) === (planKind() === "Limit") ? "Long" : "Short";
+  }
+  function movePlan(price) {
+    if (planKind() === "Market") return;  // This one stays at the price
+    price = roundTo(price, tick);
+    if (price === live()) price += planPrice() < price ? -tick : tick;
+    find("order-price").value = roundTo(price, tick);
+    sideOfPlan();
+  }
+  function movePlanLine(name, price) {  // Its stop or target, or null to take it away
+    find(`use-${name}`).checked = price !== null;
+    find(`${name}-points`).disabled = price === null;
+    if (price !== null) find(`${name}-points`).value = Math.max(tick, roundTo((price - planPrice()) * (above(plan, name) ? 1 : -1), tick));
+    showRisk();
+  }
+
   function place(side) {  // The Buy and Sell buttons
     const ticket = readTicket();
     if (!loaded || !ticket || position) return;
-    const kind = desk.querySelector("#kinds [aria-pressed=true]").value;
-    placeAt(side, kind, kind === "Market" ? live() : roundTo(Number(find("order-price").value), tick), ticket);
+    placeAt(side, planKind(), planPrice(), ticket);
   }
 
   function placeAt(side, kind, price, ticket = readTicket()) {  // With the stop and target from the panel
@@ -221,6 +254,7 @@ function startReplay(desk, setup) {
       order = { side, kind, size: count, price, stop, target };
       save();
     }
+    plan.open = picks.preview;
     wake();
   }
 
@@ -372,9 +406,35 @@ function startReplay(desk, setup) {
     save();
   }
 
-  async function jumpTo(end) {  // Forward or back to any moment. Your closed trades stay in the list
+  function stepBack() {  // To the start of this candle, or of the one before it when this one is finished
     if (!loaded || busy) return;
-    if (position) return say("Close your trade before you jump to another time.");
+    goBack(candleStart((moving ? moving.bar : main.now)[TIME], picks.frame));
+  }
+  function backToOpen() {  // To the last 9:30 that already passed
+    if (!loaded || busy) return;
+    const isOpen = (bar) => bar[TIME] - dayStart(bar[TIME]) === 15.5 * HOUR;
+    let at = moving ? main.at + 1 : main.at;
+    while (at >= 0 && !isOpen(main.bars[at])) at--;
+    if (at >= 0) return goBack(main.bars[at][TIME]);
+    let open = dayStart(marketTime()) + 15.5 * HOUR;  // Not loaded yet, so count back to a weekday
+    while (open >= marketTime() || [0, 6].includes(new Date(open * 1000).getUTCDay())) open -= DAY;
+    goBack(open);
+  }
+  function goBack(time) {
+    if (!main.older && time < main.bars[0][TIME] + barSize * 60) { pause(); return say("These are the first prices you have."); }
+    const from = marketTime(), hadWaiting = Boolean(order);
+    if (!position) say("");
+    jumpTo(time, true);
+    if (!position && !hadWaiting && trades.some((trade) => trade.closed > time && trade.closed <= from)) {
+      say("Trades you already closed stay in your results. You can delete them there.");
+    }
+  }
+
+  async function jumpTo(end, back) {  // Forward or back to any moment. Your closed trades stay in the list
+    if (!loaded || busy) return;
+    if (position) { pause(); return say(`Close your trade before you ${back ? "go back" : "jump to another time"}.`); }
+    const before = main.candles.list.length;
+    let loads = false;
     pause();
     busy = true;
     moving = otherPath = null;
@@ -383,7 +443,11 @@ function startReplay(desk, setup) {
     try {
       for (const feed of [main, other]) {
         if (!feed) continue;
-        if (feed.holds(end)) feed.moveTo(end); else await feed.start(end);
+        if (feed.holds(end) && feed.bars[0][TIME] + feed.size * 60 <= end) feed.moveTo(end);
+        else {
+          loads = true;
+          await feed.start(end);
+        }
       }
       if (main.at < 0) {
         await main.start(setup.now + barSize * 60);
@@ -392,10 +456,11 @@ function startReplay(desk, setup) {
       }
     } catch { cantLoad(); }
     busy = false;
-    Object.assign(view, { follow: true, shift: 0, glide: 0 });
-    charts.forEach((chart) => { chart.manual = null; });
+    if (!back || loads) Object.assign(view, { follow: true, shift: 0, glide: 0 });
+    if (!back) charts.forEach((chart) => { chart.manual = null; });
     rebuild();
-    save();
+    if (back && !loads && view.follow) view.shift = Math.min(3, before - count);  // The chart slides back
+    if (back) saveSoon(); else save();
   }
 
   // ----- The chart: where everything is -----
@@ -640,8 +705,7 @@ function startReplay(desk, setup) {
       pen.textAlign = align;
       pen.fillText(text, left, top);
     };
-    const tag = (price, fill, ink, small) => {  // A price in a box on the right
-      const y = yOf(price);
+    const tag = (price, fill, ink, small, y = yOf(price)) => {  // A price in a box on the right
       if (y < -9 || y > plot.height + 9) return;
       pen.font = scaleFont;
       pen.fillStyle = fill;
@@ -793,7 +857,7 @@ function startReplay(desk, setup) {
         write(limit.reason === "Loss limit" ? "Account loss limit" : "Daily loss limit", 8, y + 9, colors.loss);
       }
       if (position || order) paintLines(pen, chart, line);
-      else if (picks.preview) paintPreview(chart, line, write);
+      else if (planShown()) paintPlan(pen, chart, line);
     }
 
     // Picking a candle to go to
@@ -809,9 +873,16 @@ function startReplay(desk, setup) {
 
     // The price scale: your lines, the current price with the time left, and the mouse
     for (const [, price] of extra) tag(price, colors.raised, colors.text);
-    const held = chart.isMain && picks.orders && (position || order);
+    const held = chart.isMain && picks.orders && (position || order || (planShown() && planLines()));
     if (held) {
-      for (const [price, fill] of [[held.entry || held.price, colors.muted], [held.stop, colors.loss], [held.target, colors.win]]) if (price !== null) tag(price, fill, colors.panel);
+      for (const [price, fill] of [[held.entry || held.price, colors.muted], [held.stop, colors.loss], [held.target, colors.win]]) {
+        if (price === null) continue;
+        const entry = held.entry || held.price, middle = yOf(entry), top = yOf(last), under = picks.countdown ? 34 : 20;
+        // Prices that are close together go above or below each other
+        const y = fill !== colors.muted && Math.abs(yOf(price) - middle) < 20 ? middle + (price > entry ? -20 : 20) : yOf(price);
+        const hides = shows.value && fill !== colors.muted && y > top - 20 && y < top + under;
+        tag(price, fill, colors.panel, "", !hides ? y : price > last ? top - 20 : top + under);
+      }
     }
     const left = Math.max(0, candleStart(now - (moving ? 0 : 1), picks.frame) + picks.frame * 60 - now);
     if (shows.value) tag(last, colors.priceColor, isBright(colors.priceColor) ? "#111111" : "#ffffff", !picks.countdown ? "" : picks.frame > 60 ? timeText(left, true) : timeText(left, true).slice(3));
@@ -827,8 +898,11 @@ function startReplay(desk, setup) {
       write(text, middle, plot.height + BOTTOM / 2 + 1, colors.text, "center");
       pen.font = FONT;
       if (hover && hover.chart === chart) {
-        line(0, hover.y, plot.width, hover.y, colors.mouse, [3, 3]);
-        tag(roundTo(chart.priceAt(hover.y), tick), colors.raised, colors.text);
+        const onLabel = (drag && drag.act) || chart.areas.some((spot) => hover.x >= spot.left && hover.x <= spot.right && hover.y >= spot.top && hover.y <= spot.bottom);
+        if (!onLabel) {  // Not through the text of a label
+          line(0, hover.y, plot.width, hover.y, colors.mouse, [3, 3]);
+          tag(roundTo(chart.priceAt(hover.y), tick), colors.raised, colors.text);
+        }
       }
     }
     writeCandle(chart);
@@ -886,7 +960,7 @@ function startReplay(desk, setup) {
 
   function paintLines(pen, chart, line) {  // Your trade or waiting order, with labels you can click and drag
     const held = position || order, entry = position ? position.entry : order.price;
-    const taken = [];
+    const taken = [], boxes = [];  // The lines come first, so they don't run through the text
     const label = (price, color, parts, act) => {
       const y = chart.yOf(price);
       if (act !== "entry") chart.lines.push({ y, act });
@@ -896,7 +970,7 @@ function startReplay(desk, setup) {
       if (near.length) left = picks.side === "left" ? Math.max(...near.map((old) => old.right)) + 6 : Math.min(...near.map((old) => old.left)) - 6 - whole;
       taken.push({ y, left, right: left + whole });
       line(picks.wide ? 0 : left, y, chart.plot.width, y, color, position && act === "entry" ? [] : [6, 3], 1.4);
-      for (const [text, action, ink] of parts) {
+      boxes.push(() => { for (const [text, action, ink] of parts) {
         const wide = pen.measureText(text).width + 16;
         pen.fillStyle = colors.panel;
         pen.fillRect(left, y - 11, wide, 22);
@@ -908,7 +982,7 @@ function startReplay(desk, setup) {
         pen.fillText(text, left + wide / 2, y + 0.5);
         chart.areas.push({ left, right: left + wide, top: y - 12, bottom: y + 12, act: action });
         left += wide;
-      }
+      } });
     };
     const worth = (price, kind) => {  // " +$80.00", or in points, or nothing
       const points = (price - entry) * (held.side === "Long" ? 1 : -1);
@@ -924,16 +998,97 @@ function startReplay(desk, setup) {
     }
     if (held.target !== null) label(held.target, colors.win, [[`TP${worth(held.target, picks.bracketText)}`, "target"], ["×", "no-target"]], "target");
     if (held.stop !== null) label(held.stop, colors.loss, [[`SL${worth(held.stop, picks.bracketText)}`, "stop"], ["×", "no-stop"]], "stop");
+    for (const draw of boxes) draw();
   }
 
-  function paintPreview(chart, line, write) {  // What the Buy button would do now
-    const points = (name) => (find(`use-${name}`).checked ? Number(find(`${name}-points`).value) || 0 : 0);
-    for (const [name, change, color] of [["Take profit if you buy", points("target"), colors.win], ["Stop loss if you buy", -points("stop"), colors.loss]]) {
-      if (!change) continue;
-      const y = Math.round(chart.yOf(live() + change)) + 0.5;
-      line(0, y, chart.plot.width, y, color, [2, 5]);
-      write(name, chart.plot.width - 8, y - 9, color, "right");
+  function planLines() {  // The prices of the order you are planning
+    const entry = planPrice(), at = (name) => (planPoints(name) ? roundTo(entry + planPoints(name) * (above(plan, name) ? 1 : -1), tick) : null);
+    return { side: plan.side, size: Math.floor(Number(find("size").value)) || 0, entry, stop: at("stop"), target: at("target") };
+  }
+  function paintPlan(pen, chart, line) {
+    const held = planLines(), kind = planKind(), waits = kind !== "Market";
+    const color = held.side === "Long" ? colors.win : colors.loss, y = chart.yOf(held.entry), HIGH_HALF = 13;
+    const button = (left, wide, y, act, { fill = colors.panel, edge = color, ink = color, text = "", shape = "round", half = HIGH_HALF }) => {
+      pen.beginPath();
+      if (shape === "arrow") {  // Points at the price
+        pen.moveTo(left + 5, y - half);
+        pen.lineTo(left + wide - 10, y - half);
+        pen.lineTo(left + wide, y);
+        pen.lineTo(left + wide - 10, y + half);
+        pen.lineTo(left + 5, y + half);
+        pen.quadraticCurveTo(left, y + half, left, y + half - 5);
+        pen.lineTo(left, y - half + 5);
+        pen.quadraticCurveTo(left, y - half, left + 5, y - half);
+        pen.closePath();
+      } else pen.roundRect(left, y - half, wide, half * 2, half);
+      pen.fillStyle = fill;
+      pen.fill();
+      pen.strokeStyle = edge;
+      pen.lineWidth = 1.5;
+      pen.stroke();
+      pen.fillStyle = ink;
+      pen.textAlign = "center";
+      pen.fillText(text, left + (wide - (shape === "arrow" ? 6 : 0)) / 2, y + 0.5);
+      chart.areas.push({ left, right: left + wide, top: y - half, bottom: y + half, act });
+    };
+
+    // How wide is everything, and where does it start?
+    const word = held.side === "Long" ? "Buy" : "Sell", count = String(held.size || "?");
+    const send = pen.measureText(word).width + 26, size = pen.measureText(count).width + 18, name = pen.measureText(kind).width + 28;
+    const whole = 26 + 6 + send + 6 + 26 + 8 + size + name;
+    const left = Math.max(8, { left: 12, center: (chart.plot.width - whole) / 2, right: chart.plot.width - 30 - whole }[picks.side]);
+    const tagLeft = left + whole - size - name;
+
+    // The stop and target: a line when they are on, or a gray tag you can pull away from the order
+    // A tag is always exactly at its price. Close to the order it slides to the left, so nothing is covered
+    const near = (distance, from, to) => Math.max(0, Math.min(1, (from - Math.abs(distance)) / (from - to)));
+    let first = null;
+    const boxes = [];  // The lines come first, so they don't run through the text
+    for (const [part, text, ink] of [["stop", "SL", colors.loss], ["target", "TP", colors.win]]) {
+      const price = held[part], up = above(held, part);
+      if (price === null) {
+        pen.globalAlpha = 0.75;
+        button(tagLeft, 48, y + (up ? -30 : 30), `plan-${part}`, { text: `\u2807 ${text}`, edge: colors.muted, ink: colors.muted, shape: "arrow", half: 11 });
+        pen.globalAlpha = 1;
+        continue;
+      }
+      const lineY = chart.yOf(price), points = Math.abs(price - held.entry), sign = part === "stop" ? "-" : "+";
+      const worth = { none: "", points: ` ${sign}${priceText(points)}` }[picks.bracketText] ?? ` ${money(profit(price, { ...held, size: held.size || 1 }))}`;
+      const wide = pen.measureText(`\u2807 ${text}${worth}`).width + 24;
+      let start = Math.min(tagLeft, chart.plot.width - wide - 38), beside = left - wide - 34;
+      if (first) beside -= near(lineY - first.y, 40, 25) * first.moved * (first.wide + 32);  // Both close? Then next to each other
+      const moved = beside > 4 ? near(lineY - y, 42, 27) : 0;  // Without room it goes behind the order, like on TradingView
+      start = Math.max(4, start + (beside - start) * moved);
+      first = { y: lineY, wide, moved };
+      line(0, lineY, chart.plot.width, lineY, ink, [6, 3], 1.2);
+      chart.lines.push({ y: lineY, act: `plan-${part}` });
+      const from = start;
+      boxes.push(() => {
+        button(from, wide, lineY, `plan-${part}`, { text: `\u2807 ${text}${worth}`, edge: ink, ink, shape: "arrow", half: 11 });
+        button(from + wide + 4, 22, lineY, `plan-no-${part}`, { text: "\u00d7", edge: ink, ink, half: 11 });
+      });
     }
+
+    // The order itself. Its buttons go before the tags
+    line(0, y, chart.plot.width, y, color, waits ? [6, 3] : [2, 3], 1.4);
+    for (const draw of boxes) draw();
+    const tags = chart.areas.splice(0);
+    if (waits) chart.lines.push({ y, act: "plan" });
+    const solid = isBright(color) ? "#111111" : "#ffffff";
+    button(left, 26, y, "plan-hide", { text: "\u2212" });
+    button(left + 32, send, y, "plan-send", { text: word, fill: color, ink: solid });
+    button(left + 32 + send + 6, 26, y, "plan-flip", { text: "\u21c5" });
+    button(tagLeft, size + name, y, waits ? "plan" : "none", { shape: "arrow" });
+    chart.areas.unshift({ left: tagLeft, right: tagLeft + size, top: y - HIGH_HALF, bottom: y + HIGH_HALF, act: "plan-size" });
+    pen.fillStyle = color;
+    pen.fillText(count, tagLeft + size / 2, y + 0.5);
+    pen.fillText(kind, tagLeft + size + (name - 8) / 2, y + 0.5);
+    chart.areas.push(...tags);
+    line(tagLeft + size, y - HIGH_HALF, tagLeft + size, y + HIGH_HALF, color, [], 1);
+    pen.beginPath();
+    pen.arc(chart.plot.width - 12, y, 4, 0, 7);
+    pen.fillStyle = color;
+    pen.fill();
   }
 
   function paintRuler(pen, chart, { points: [[time1, price1], [time2, price2]] }, write) {
@@ -983,6 +1138,7 @@ function startReplay(desk, setup) {
     if (className !== undefined && spot.className !== className) spot.className = className;
   };
   const tone = (value) => (value > 0.004 ? "win" : value < -0.004 ? "loss" : "");
+  let hadOrder = false;
   function showNumbers() {  // The replay bar and the panel on the right
     const now = marketTime(), price = live();
     put("clock", `${dayText(now)}, ${clockText(now, true)}`);
@@ -990,6 +1146,9 @@ function startReplay(desk, setup) {
     const total = trades.reduce((sum, trade) => sum + trade.pnl, 0);
     put("total", money(total), tone(total));
     showAccount(price);
+    const busyNow = Boolean(position || order);
+    if (hadOrder && !busyNow && picks.preview) openPlan();
+    hadOrder = busyNow;
     find("flat").hidden = Boolean(position || order || status);
     find("sides").hidden = !picks.sides || Boolean(position || order || status);
     find("held").hidden = !position;
@@ -1186,8 +1345,8 @@ function startReplay(desk, setup) {
       const handle = handlesOf(selected, chart).findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < 10);
       if (handle >= 0) return { kind: "handle", handle };
     }
-    const near = chart.lines.find((spot) => Math.abs(spot.y - y) < 5);
-    if (near) return { kind: "act", act: near.act };
+    const near = chart.lines.reduce((best, spot) => (!best || Math.abs(spot.y - y) < Math.abs(best.y - y) ? spot : best), null);
+    if (near && Math.abs(near.y - y) < 5) return { kind: "act", act: near.act };
     const drawing = !hidden && [...drawings].reverse().find((item) => under(item, chart, x, y));
     return drawing ? { kind: "drawing", drawing } : { kind: "pan" };
   }
@@ -1203,6 +1362,14 @@ function startReplay(desk, setup) {
     cancel: () => { order = null; save(); },
     "no-stop": () => { moveLine("stop", null); save(); },
     "no-target": () => { moveLine("target", null); save(); },
+    "plan-hide": () => { plan.open = false; },
+    "plan-flip": () => {  // Buy instead of sell. A waiting order goes to the other side of the price
+      plan.side = plan.side === "Long" ? "Short" : "Long";
+      if (planKind() !== "Market") find("order-price").value = roundTo(2 * live() - planPrice(), tick);
+    },
+    "plan-size": () => { find("size").focus(); find("size").select(); },
+    "plan-no-stop": () => movePlanLine("stop", null),
+    "plan-no-target": () => movePlanLine("target", null),
   };
 
   for (const chart of charts) {
@@ -1235,7 +1402,11 @@ function startReplay(desk, setup) {
         if (buttons[found.act]) {
           buttons[found.act]();
           drag = null;
-        } else drag.act = found.act;
+        } else {
+          drag.act = found.act;
+          const held = position || order || planLines(), price = held[found.act.replace("plan-", "")] ?? (/stop|target/.test(found.act) ? null : held.price ?? held.entry);
+          drag.off = price === null ? 0 : y - chart.yOf(price);  // So the line doesn't jump to your mouse
+        }
       } else if (found.kind === "handle") {
         drag.copy = JSON.stringify(selected.points);
       } else if (found.kind === "drawing") {
@@ -1269,7 +1440,7 @@ function startReplay(desk, setup) {
         if (drag.moved) dragTo(chart, x, y, event);
       } else {
         const { kind, act } = whatIsAt(chart, x, y);
-        canvas.style.cursor = kind === "times" ? "ew-resize" : kind === "scale" || (kind === "act" && !buttons[act]) ? "ns-resize" : kind === "act" || kind === "drawing" || kind === "handle" ? "pointer" : "crosshair";
+        canvas.style.cursor = kind === "times" ? "ew-resize" : kind === "scale" || (kind === "act" && !buttons[act] && act !== "plan-send") ? "ns-resize" : kind === "act" || kind === "drawing" || kind === "handle" ? "pointer" : "crosshair";
       }
       wake();
     });
@@ -1298,8 +1469,10 @@ function startReplay(desk, setup) {
         view.slot = view.goal = Math.max(THINNEST, Math.min(WIDEST, drag.slot * far(x) / far(drag.startX)));
         view.gap = drag.gap * view.slot / drag.slot;
       } else if (drag.act) {
-        const price = chart.priceAt(y);
-        if (drag.act === "order") { if (order) moveOrder(price); } else if (position || order) moveLine(drag.act, price);
+        const price = chart.priceAt(y - drag.off);
+        if (drag.act === "plan" || drag.act === "plan-send") movePlan(price);
+        else if (drag.act === "plan-stop" || drag.act === "plan-target") movePlanLine(drag.act.slice(5), price);
+        else if (drag.act === "order") { if (order) moveOrder(price); } else if (position || order) moveLine(drag.act, price);
       } else if (drag.kind === "handle" && selected) {
         const [time, price] = snap(chart, x, y);
         moveHandle(selected, drag.handle, time, price, tick);
@@ -1319,7 +1492,9 @@ function startReplay(desk, setup) {
         const still = event.timeStamp - last.when > 60;
         view.glide = still ? 0 : Math.max(-4, Math.min(4, last.speed || 0));
         if (Math.abs(view.glide) <= 0.05) endPan();
-      } else if (last.act) save();
+      } else if (last.act === "plan-send") {  // A click sends it, and moving it doesn't
+        if (!last.moved && event.type === "pointerup" && planShown()) place(plan.side);
+      } else if (last.act) { if (!last.act.startsWith("plan")) save(); }
       else if ((last.kind === "handle" || last.kind === "drawing") && last.moved) remember();
       canvas.style.cursor = "crosshair";
       wake();
@@ -1468,7 +1643,9 @@ function startReplay(desk, setup) {
   find("list-close").onclick = () => find("list").close();
 
   // ----- Settings -----
+  let keepsPlan = picks.preview;
   function changeLook() {
+    if (picks.preview !== keepsPlan) plan.open = keepsPlan = picks.preview;
     for (const name of ["smt", "opens", "sessions"]) find(name).checked = picks[name];
     if (view.follow) view.gap = picks.right * view.slot;
     readColors();
@@ -1531,7 +1708,9 @@ function startReplay(desk, setup) {
   // ----- Buttons -----
   click("play", play);
   click("next", step);
+  click("back", stepBack);
   click("open", goToOpen);
+  click("last-open", () => { closeMenus(); backToOpen(); });
   click("newest", resetView);
   click("choose", () => { closeMenus(); pause(); pick("cursor"); choosing = true; showTools(); say("Click the candle you want to start from."); });
   click("jump", () => {
@@ -1620,8 +1799,8 @@ function startReplay(desk, setup) {
       save();
       wake();
     };
-    find(`use-${name}`).onchange = () => { find(`${name}-points`).disabled = !find(`use-${name}`).checked; showRisk(); };
-    find(`${name}-points`).oninput = showRisk;
+    find(`use-${name}`).onchange = () => { find(`${name}-points`).disabled = !find(`use-${name}`).checked; showRisk(); wake(); };
+    find(`${name}-points`).oninput = () => { showRisk(); wake(); };
   }
   find("size").oninput = () => { showRisk(); wake(); };
   for (const button of all("[data-add]")) {
@@ -1630,10 +1809,10 @@ function startReplay(desk, setup) {
   find("kinds").onclick = (event) => {
     if (!event.target.value || !loaded) return;
     for (const button of find("kinds").children) button.setAttribute("aria-pressed", button === event.target);
-    const waits = event.target.value !== "Market";
-    find("order-price-box").hidden = !waits;
-    if (waits) find("order-price").value = live();
+    find("order-price-box").hidden = event.target.value === "Market";
+    openPlan();
   };
+  find("order-price").oninput = () => { sideOfPlan(); wake(); };
   click("show-results", () => showResults(find("results").hidden));
   function showResults(open) {
     find("results").hidden = !open;
@@ -1658,7 +1837,8 @@ function startReplay(desk, setup) {
       else return;
     } else if (key === " " && !event.target.closest("button, summary, a")) play();
     else if (key === "ArrowRight") step();
-    else if (key === "Escape") { closeMenus(); pick("cursor"); select(null); say(""); }
+    else if (key === "ArrowLeft") stepBack();
+    else if (key === "Escape") { closeMenus(); pick("cursor"); select(null); say(""); plan.open = false; wake(); }
     else if ((key === "Delete" || key === "Backspace") && selected) removeSelected();
     else return;
     event.preventDefault();
@@ -1718,6 +1898,7 @@ function startReplay(desk, setup) {
     const market = picks.second ?? setup.second;
     if (setup.others.some((item) => item.market === market)) await compare(market); else rebuild();
     loaded = true;
+    plan.open = picks.preview;
     if (account && accountNow().status !== status) {  // You deleted a trade, for example
       status = accountNow().status;
       save();

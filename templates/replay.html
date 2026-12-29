@@ -24,7 +24,7 @@
     <details class="menu">
       <summary>Help</summary>
       <div class="help">
-        <p><kbd>Space</kbd> play or pause, <kbd>→</kbd> next candle, <kbd>Delete</kbd> remove a drawing, <kbd>Ctrl</kbd> <kbd>Z</kbd> undo, <kbd>Esc</kbd> stop drawing.</p>
+        <p><kbd>Space</kbd> play or pause, <kbd>→</kbd> next candle, <kbd>←</kbd> back one candle, <kbd>Delete</kbd> remove a drawing, <kbd>Ctrl</kbd> <kbd>Z</kbd> undo, <kbd>Esc</kbd> stop drawing.</p>
         <p>Scroll to zoom and drag to look back. Drag the times below to make candles wider or thinner, and the prices on the right to make them taller or flatter. Double-click either one to go back.</p>
         <p>Right-click the chart for alerts, orders at that price, and the chart settings. <kbd>Alt</kbd> <kbd>R</kbd> resets the view, <kbd>Alt</kbd> <kbd>A</kbd> adds an alert.</p>
         <p><strong>How candles move:</strong> your price file only has the open, high, low and close of each {{ session.size }} minute{{ "s" if session.size != 1 }}. Every candle ends up exactly right, but the moves inside {{ "one minute" if session.size == 1 else "it" }} are made up.</p>
@@ -125,11 +125,13 @@
       <summary>Go to</summary>
       <div>
         <button type="button" class="button quiet" id="choose">Pick a candle on the chart</button>
+        <button type="button" class="button quiet" id="last-open">Previous 9:30 open</button>
         <button type="button" class="button quiet" id="open">Next 9:30 open</button>
         <label>Day and time (New York) <input type="datetime-local" id="jump-to"></label>
         <button type="button" class="button" id="jump">Go</button>
       </div>
     </details>
+    <button type="button" class="play quiet" id="back" aria-label="Back one candle" title="Back one candle (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5l-9 7 9 7zM5 5h3v14H5z"/></svg></button>
     <button type="button" class="play" id="play" aria-label="Play" aria-pressed="false" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M8 5l11 7-11 7z"/><path class="off" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
     <button type="button" class="play quiet" id="next" aria-label="Next candle" title="Next candle (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM16 5h3v14h-3z"/></svg></button>
     <label class="inline-label">Speed <select id="speed">{% for seconds, name in [("60", "1 minute"), ("20", "20 seconds"), ("10", "10 seconds"), ("5", "5 seconds"), ("3", "3 seconds"), ("1", "1 second"), ("0.4", "0.4 seconds"), ("0.15", "0.15 seconds")] %}<option value="{{ seconds }}">{{ name }} a candle</option>{% endfor %}</select></label>
