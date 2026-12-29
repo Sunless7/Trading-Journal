@@ -1203,6 +1203,14 @@ function startReplay(desk, setup) {
   let tool = "cursor", draft = null, selected = null, ruler = null, hidden = false, choosing = false;
   let past = [], future = [], present = JSON.stringify(drawings);
 
+  const drawn = () => drawings.filter((item) => item.type !== "alert");  // Alerts aren't drawings, so they stay
+  function removeDrawings() {
+    drawings = drawings.filter((item) => item.type === "alert");
+    selected = null;
+    remember();
+    say("All drawings are gone. Undo (Ctrl+Z) brings them back.");
+  }
+
   function remember() {  // Call this after every change, so you can undo it
     const now = JSON.stringify(drawings);
     if (now !== present) {
@@ -1246,7 +1254,7 @@ function startReplay(desk, setup) {
     find("hide").setAttribute("aria-pressed", hidden);
     find("undo").disabled = !past.length;
     find("redo").disabled = !future.length;
-    find("wipe").disabled = !drawings.length;
+    find("wipe").disabled = !drawn().length;
     find("picked").hidden = !selected;
     if (selected) {
       find("trade-this").hidden = !isPlan(selected);
@@ -1572,8 +1580,9 @@ function startReplay(desk, setup) {
     }
     const shown = picks.smt || picks.opens || picks.sessions;
     const lines = [
-      ...(drawing ? [["Delete this drawing", "Delete", removeSelected], null] : []),
-      ["Reset chart view", "Alt + R", resetView], null,
+      ...(drawing ? [[`Delete this ${drawing.type === "alert" ? "alert" : "drawing"}`, "Delete", removeSelected], null] : []),
+      ["Reset chart view", "Alt + R", resetView],
+      ...(drawn().length ? [[`Remove all drawings (${drawn().length})`, "", removeDrawings]] : []), null,
       [`Copy price ${priceText(price)}`, "", () => copyPrice(price)], null,
       [`Add alert on ${symbolOf(chart.feed.market)} at ${priceText(price)}`, "Alt + A", () => addAlert(chart, price)], ...orders, null,
       [locked === null ? "Lock vertical cursor line by time" : "Unlock vertical cursor line", "", () => { locked = locked === null ? time : null; }], null,
@@ -1756,7 +1765,7 @@ function startReplay(desk, setup) {
   click("hide", () => { hidden = !hidden; selected = null; showTools(); wake(); });
   click("undo", () => travel(past, future));
   click("redo", () => travel(future, past));
-  click("wipe", () => { drawings = []; selected = null; remember(); say("All drawings are gone. Undo brings them back."); });
+  click("wipe", removeDrawings);
   click("remove", removeSelected);
   click("edit-text", editText);
   for (const button of all("[data-color]")) button.onclick = () => { selected.color = picks.color = button.dataset.color; keep(); remember(); };
