@@ -1,6 +1,9 @@
 # Personal data stays off GitHub
 trades.json
 notes.json
+rules.json
+journal-backup-*.zip
+trades-*.csv
 deleted.json
 backtests.json
 prices/

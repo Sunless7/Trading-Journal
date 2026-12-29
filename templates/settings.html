@@ -11,11 +11,25 @@
   </form>
 </section>
 
+<section class="panel narrow" id="backup">
+  <h2>Backup</h2>
+  {% if done %}<p class="done" role="status">Put back {{ done.trades }} trade{{ "s" if done.trades != 1 }}, {{ done.notes }} daily note{{ "s" if done.notes != 1 }} and {{ done.sessions }} backtest session{{ "s" if done.sessions != 1 }}. Anything you already had stayed as it was.</p>{% endif %}
+  {% if problem %}<p class="errors" role="alert">{{ problem }}</p>{% endif %}
+  <p>One file with your trades, screenshots, notes, rules and backtest sessions. Keep it somewhere else, like a USB stick or Google Drive. Price files aren't in it.</p>
+  <div class="actions spaced"><a class="button" href="{{ url_for('backup') }}" download>Download backup</a>
+    {% if trade_count %}<a href="{{ url_for('trades_file') }}" download>Trades for Excel</a>{% endif %}</div>
+  <form method="post" action="{{ url_for('backup') }}" enctype="multipart/form-data" class="add spaced">
+    <label>Put back a backup <input type="file" name="file" accept=".zip" required></label>
+    <button class="button quiet">Put back</button>
+    <p class="hint">This only adds what is missing. It never deletes or changes what you have now.</p>
+  </form>
+</section>
+
 <section class="panel narrow">
   <h2>Reset journal</h2>
-  <p>Start again with an empty journal. This deletes your {{ trade_count }} trade{{ "s" if trade_count != 1 }}, {{ note_count }} daily note{{ "s" if note_count != 1 }} and journal name. Backtesting stays as it is.</p>
+  <p>Start again with an empty journal. This deletes your {{ trade_count }} trade{{ "s" if trade_count != 1 }}, {{ note_count }} daily note{{ "s" if note_count != 1 }} the days you ticked your rules, and journal name. The rules themselves and backtesting stay.</p>
   <form method="post" action="{{ url_for('clear') }}" class="spaced"
-        onsubmit="return confirm('Reset your journal? This deletes all trades, daily notes and the journal name. You can put them back afterwards.')">
+        onsubmit="return confirm('Reset your journal? This deletes all trades, daily notes, ticked days and the journal name. You can put them back afterwards.')">
     <input type="hidden" name="what" value="everything">
     <button class="delete">Reset journal</button>
   </form>

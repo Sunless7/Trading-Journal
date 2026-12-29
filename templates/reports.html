@@ -1,9 +1,28 @@
 {% extends "base.html" %}
 {% from "parts.html" import period_picker %}
 {% block title %}Reports{% endblock %}
+
+{# One sentence, like: Tuesdays made you $439 over 12 trades #}
+{% macro sentence(row) %}
+{% set link = url_for("trade_log", first=period.first if period else none, last=period.last if period else none, **{row.grouping: row.name}) %}
+<li><a href="{{ link }}">{% if row.grouping == "weekday" %}{{ row.name }}s{% elif row.grouping == "hour" %}Trades between {{ row.name | replace("–", "and") }}{% elif row.grouping == "place" %}Your {{ row.name }} of the day{% elif row.grouping == "mistake" %}Trades marked “{{ row.name }}”{% elif row.grouping == "side" %}{{ row.name }} trades{% elif row.grouping == "strategy" %}“{{ row.name }}” trades{% else %}{{ row.name }}{% endif %}</a>
+  {{ "made" if row.total_pnl > 0 else "cost" }} you <b class="{{ row.total_pnl | tone }}">{{ row.total_pnl | abs | money | replace("+", "") }}</b> over {{ row.total_trades }} trades, {{ "%.0f" | format(row.win_rate) }}% won.</li>
+{% endmacro %}
+
 {% block content %}
 <h1>Reports</h1>
 {{ period_picker("reports", view, period, {"by": grouping}) }}
+
+{% if stand_outs.good or stand_outs.bad %}
+<div class="columns stand-outs">
+  {% for title, rows, nothing in [("What costs you", stand_outs.bad, "No group of trades is losing money."), ("What works", stand_outs.good, "No group of trades is making money yet.")] %}
+  <section class="panel">
+    <h2>{{ title }}</h2>
+    {% if rows %}<ul>{% for row in rows %}{{ sentence(row) }}{% endfor %}</ul>{% else %}<p class="empty">{{ nothing }}</p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
 
 <section class="panel">
   <div class="tabs wrap">
@@ -20,7 +39,7 @@
         <th class="number">Win rate</th><th class="number">Profit factor</th><th class="number">Average trade</th><th class="number">Average R</th></tr>
     {% for row in rows %}
     <tr>
-      <td>{{ row.name }}</td>
+      <td><a href="{{ url_for('trade_log', first=period.first if period else none, last=period.last if period else none, **{grouping: row.name}) }}">{{ row.name }}</a></td>
       <td class="wide" aria-hidden="true"><div class="compare"><i class="{{ row.total_pnl | tone }}" style="width: {{ row.bar / 2 }}%"></i></div></td>
       <td class="number {{ row.total_pnl | tone }}">{{ row.total_pnl | money }}</td>
       <td class="number">{{ row.total_trades }}</td>
@@ -32,7 +51,8 @@
     {% endfor %}
   </table>
   </div>
-  {% if grouping == "mistake" %}<p class="hint">A trade with two mistakes counts under both.</p>
+  {% if grouping == "place" %}<p class="hint">Shows if your later trades of a day do worse than your first ones.</p>
+  {% elif grouping == "mistake" %}<p class="hint">A trade with two mistakes counts under both.</p>
   {% elif grouping in ("hour", "side") %}<p class="hint">Only trades where you filled this in are counted.</p>{% endif %}
   {% elif grouping in ("hour", "side", "mistake") %}
     <p class="empty">No trades with this filled in{{ " for this " ~ view if period }}. You can add it when you open a trade.</p>

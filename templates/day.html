@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import trade_table %}
+{% from "parts.html" import rule_list, trade_table %}
 {% block title %}{{ day | nice_date }}{% endblock %}
 {% block content %}
 <h1>{{ day | nice_date }}</h1>
@@ -22,11 +22,18 @@
   {% endif %}
 </section>
 
+{% if checklist and checklist.total %}
+<section class="panel">
+  <h2>Rules</h2>
+  {{ rule_list(checklist) }}
+</section>
+{% endif %}
+
 <section class="panel">
   <form method="post" class="add">
     <label for="note"><h2>Daily note</h2></label>
     <textarea id="note" name="note" rows="8" placeholder="How did the day go? What would you repeat, and what would you change?">{{ note }}</textarea>
-    <div class="actions"><button class="button">Save note</button>{% if saved %}<span role="status">Note saved</span>{% endif %}</div>
+    <div class="actions"><button class="button">Save note</button><button type="button" class="button quiet" data-template hidden>Start with questions</button>{% if saved %}<span role="status">Note saved</span>{% endif %}</div>
   </form>
 </section>
 {% endblock %}

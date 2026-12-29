@@ -1,22 +1,32 @@
+import csv
+import io
 import json
 import math
+import os
+import socket
+import sys
+import threading
+import webbrowser
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
-from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, send_file, send_from_directory, url_for
 
+import rules
 from backtest import (ACCOUNTS, BIGGEST_PRICES, CONTRACTS, MARKETS, SECOND_CHART, SIZES, STARTS, PriceProblem,
                       account_balance, clean_account, delete_practice_trade, delete_prices, delete_session, find_session, list_prices, load_prices,
                       load_sessions, new_session, read_price_uploads, save_drawings, save_progress,
                       session_results, smallest_size, start_account)
+from backup import BIGGEST_BACKUP, BackupProblem, make_backup, restore_backup
 from importer import (BIGGEST, KNOWN_NAMES, FileProblem, build_trades, guess_columns, import_kind, past_imports,
                       read_files, split_known)
 from journal_data import (SCREENSHOT_NAME, SCREENSHOTS_FOLDER, build_calendar, build_chart, clear_journal,
                           delete_screenshots, find_trade, forget_deleted, get_period, load_deleted, load_name,
-                          load_notes, load_trades, new_id, newest_first, parse_date, picture_type,
+                          load_notes, load_rules, load_trades, new_id, newest_first, parse_date, picture_type,
                           restore_deleted, save_name, save_note, save_screenshot, save_trades,
                           screenshot_names, search_trades, trades_between)
-from stats import GROUPINGS, breakdown, dashboard_numbers, get_stats, journal_score, r_multiple
+from stats import (GROUPINGS, breakdown, dashboard_numbers, filter_trades, get_stats, journal_score, r_multiple,
+                   stand_outs)
 
 app = Flask(__name__)
 
@@ -30,6 +40,10 @@ COMMON_MISTAKES = ["Chased entry", "No stop loss", "Moved stop loss", "Too much 
                    "Exited too early", "Held too long", "Revenge trade", "Not in my plan"]
 
 
+# What one point is worth for one contract, so the trade form can work out your P&L
+POINTS = {**{symbol: contract["point"] for symbol, contract in CONTRACTS.items()}, "GC": 100, "MGC": 10, "CL": 1000, "MCL": 100}
+
+
 # ---------- Things every page can use ----------
 
 @app.before_request  # Stops other websites from quietly sending changes to your journal
@@ -37,6 +51,15 @@ def only_from_this_site():
     origin = request.headers.get("Origin")
     if request.method == "POST" and origin and urlsplit(origin).netloc != request.host:
         abort(403)
+
+
+@app.url_defaults  # Adds the time a file was last changed, so your browser never keeps an old look or script
+def add_version(endpoint, values):
+    if endpoint == "static" and "filename" in values:
+        try:
+            values["v"] = int(os.path.getmtime(os.path.join(app.static_folder, values["filename"])))
+        except OSError:
+            pass
 
 
 @app.context_processor  # Makes journal_name available on every page
@@ -128,7 +151,11 @@ def month_calendar(trades_list, day):  # Everything the calendar of one month ne
 @app.route("/")
 def dashboard():
     view, period = chosen_period()
+    everything = load_trades()
+    if not everything:
+        return render_template("welcome.html")
     trades_list = trades_in(period)
+    today = rules.day_rules(date.today(), everything)
     mistakes = breakdown(trades_list, "mistake")
 
     # The calendar always shows a whole month: the one you picked, or the newest one with trades
@@ -147,7 +174,9 @@ def dashboard():
         stats=get_stats(trades_list),
         numbers=dashboard_numbers(trades_list),
         score=journal_score(trades_list),
-        month=month_calendar(load_trades(), shown),
+        month=month_calendar(everything, shown),
+        today=today,
+        rule_streak=rules.progress(everything)["streak"] if today["total"] else 0,
         chart=build_chart(trades_list),
         weekdays=breakdown(trades_list, "weekday"),
         strategies=breakdown(trades_list, "strategy")[:6],
@@ -162,8 +191,9 @@ def reports():
     grouping = request.args.get("by", "strategy")
     if grouping not in GROUPINGS:
         grouping = "strategy"
-    return render_template("reports.html", view=view, period=period, grouping=grouping,
-                           groupings=GROUPINGS, rows=breakdown(trades_in(period), grouping))
+    trades_list = trades_in(period)
+    return render_template("reports.html", view=view, period=period, grouping=grouping, groupings=GROUPINGS,
+                           rows=breakdown(trades_list, grouping), stand_outs=stand_outs(trades_list))
 
 
 @app.route("/calendar")
@@ -181,7 +211,8 @@ def day_page(text):
         save_note(day, request.form.get("note", ""))
         return redirect(url_for("day_page", text=day.isoformat(), saved=1))
 
-    trades_list = trades_between(load_trades(), day, day)
+    everything = load_trades()
+    trades_list = trades_between(everything, day, day)
     return render_template(
         "day.html",
         day=day,
@@ -191,18 +222,111 @@ def day_page(text):
         stats=get_stats(trades_list),
         note=load_notes().get(day.isoformat(), ""),
         saved="saved" in request.args,
+        checklist=rules.day_rules(day, everything) if day <= date.today() else None,
     )
+
+
+# ---------- Rules ----------
+
+@app.route("/rules", methods=["GET", "POST"])
+def rules_page():
+    errors, trades_list = [], load_trades()
+    typed = load_rules()
+    typed["text"] = "\n".join(typed["rules"])
+    if request.method == "POST":
+        typed = {name: request.form.get(name, "").strip() for name in ("text", "max_loss", "max_trades")}
+        limits = {}
+        for name, label in (("max_loss", "The most you want to lose"), ("max_trades", "The most trades")):
+            try:
+                limits[name] = abs(float(typed[name].replace(",", "").replace("$", ""))) or None if typed[name] else None
+            except ValueError:
+                limits[name] = math.nan
+            if limits[name] and not limits[name] < 1e12:
+                errors.append(f"{label} must be a number, like 3.")
+        if not errors:
+            if limits["max_trades"]:
+                limits["max_trades"] = max(1, round(limits["max_trades"]))
+            rules.change_rules(typed["text"], **limits)
+            return redirect(url_for("rules_page"))
+    return render_template("rules.html", checklist=rules.day_rules(date.today(), trades_list), typed=typed, errors=errors,
+                           progress=rules.progress(trades_list), ideas=rules.IDEAS, most=rules.MOST_RULES)
+
+
+@app.route("/rules/<text>", methods=["POST"])
+def tick_rules(text):  # Saves the checklist of one day. The page sends this each time you tick something
+    day = parse_date(text)
+    if day is None or not date(2000, 1, 1) <= day <= date.today():
+        abort(404)
+    rules.tick_rules(day, request.form.getlist("kept"))
+    if request.headers.get("X-Quiet"):  # Sent in the background, so the page stays where it is
+        trades_list = load_trades()
+        checklist = rules.day_rules(day, trades_list)
+        return {"kept": checklist["kept"], "total": checklist["total"], "streak": rules.progress(trades_list)["streak"]}
+    return redirect(url_for("day_page", text=day.isoformat()))
 
 
 # ---------- Trades ----------
 
+RESULTS = {"win": lambda pnl: pnl > 0, "loss": lambda pnl: pnl < 0, "even": lambda pnl: pnl == 0}
+
+
+def find_trades(everything):  # The trades that match the search and filters in the address, and those filters
+    chosen = {name: request.args.get(name, "").strip() for name in ("search", "result", "first", "last", *GROUPINGS)}
+    found = filter_trades(everything, {name: chosen[name] for name in GROUPINGS})
+    found = search_trades(found, chosen["search"])
+    if chosen["result"] in RESULTS:
+        found = [trade for trade in found if RESULTS[chosen["result"]](trade["pnl"])]
+    first, last = parse_date(chosen["first"]), parse_date(chosen["last"])
+    if first or last:
+        found = trades_between(found, first or date.min, last or date.max)
+    return newest_first(found), {name: value for name, value in chosen.items() if value}
+
+
 @app.route("/trades")
 def trade_log():
-    search = request.args.get("search", "")
     everything = load_trades()
-    found = search_trades(everything, search)
-    return render_template("trades.html", trades=newest_first(found), search=search,
-                           stats=get_stats(found), all_count=len(everything), deleted=load_deleted())
+    found, chosen = find_trades(everything)
+    options = {name: sorted((row["name"] for row in breakdown(everything, name)), key=str.lower)
+               for name in ("symbol", "strategy", "side", "mistake")}
+    return render_template("trades.html", trades=found, chosen=chosen, options=options, groupings=GROUPINGS,
+                           stats=get_stats(found), all_count=len(everything), deleted=load_deleted(),
+                           mistakes=mistake_choices(everything), here=url_for("trade_log", **chosen))
+
+
+@app.route("/trades/change", methods=["POST"])
+def change_trades():  # The bar that shows up when you tick trades in the list
+    everything = load_trades()
+    ids = set(request.form.get("ids", "").split(","))
+    picked = [trade for trade in everything if trade["id"] in ids]
+    action, value = request.form.get("action"), request.form.get(request.form.get("action", ""), "").strip()
+    if action == "delete" and picked:
+        save_trades([trade for trade in everything if trade["id"] not in ids])
+        delete_screenshots(screenshot_names(picked))
+    elif action == "strategy" and value:
+        for trade in picked:
+            trade["strategy"] = value
+        save_trades(everything)
+    elif action == "mistake" and value:
+        for trade in picked:
+            if value.lower() not in [name.lower() for name in trade.get("mistakes", [])]:
+                trade["mistakes"] = trade.get("mistakes", []) + [value]
+        save_trades(everything)
+    return go_back()
+
+
+@app.route("/trades.csv")
+def trades_file():  # Your trades for Excel or Google Sheets
+    def cell(value):  # Text that starts like a formula gets a ' in front, so a spreadsheet doesn't run it
+        return "'" + value if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+    text = io.StringIO()
+    writer = csv.writer(text)
+    writer.writerow(["Date", "Time", "Symbol", "Side", "Size", "Entry", "Exit", "Risk", "P&L", "Strategy", "Mistakes", "Note"])
+    for trade in newest_first(load_trades()):
+        row = [trade.get(name) for name in ("date", "time", "symbol", "side", "size", "entry", "exit", "risk", "pnl", "strategy")]
+        writer.writerow([cell(value) for value in (*row, ", ".join(trade.get("mistakes", [])), trade.get("note"))])
+    return Response("\ufeff" + text.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=trades-{date.today()}.csv"})
 
 
 def read_trade_form():  # Checks what was typed. Returns the trade and a list of problems
@@ -288,17 +412,21 @@ def go_back():  # Returns to the page a button was on, but only ever to a page o
     return redirect(back if back.startswith(("/trades", "/day/")) else url_for("trade_log"))
 
 
-def show_trade_form(trade, errors, trades_list, editing, screenshots=()):
-    # Offer the common mistakes and any you have used before
+def mistake_choices(trades_list):  # The common mistakes and any you have used before
     choices = list(COMMON_MISTAKES)
-    used = [name for old in trades_list for name in old.get("mistakes", [])]
-    for name in used + trade.get("mistakes", []):
+    for name in [name for trade in trades_list for name in trade.get("mistakes", [])]:
         if name.lower() not in [choice.lower() for choice in choices]:
             choices.append(name)
+    return choices
+
+
+def show_trade_form(trade, errors, trades_list, editing, screenshots=()):
+    choices = mistake_choices(trades_list + [trade])
     ticked = [name.lower() for name in trade.get("mistakes", [])]
     return render_template(
         "trade_form.html", trade=trade, errors=errors, editing=editing,
-        choices=choices, ticked=ticked, screenshots=screenshots,
+        choices=choices, ticked=ticked, screenshots=screenshots, points=POINTS, added="added" in request.args,
+        symbols=[row["name"] for row in breakdown(trades_list, "symbol")],
         strategies=[row["name"] for row in breakdown(trades_list, "strategy")],
     )
 
@@ -307,7 +435,8 @@ def show_trade_form(trade, errors, trades_list, editing, screenshots=()):
 def add_trade():
     trades_list = load_trades()
     day = parse_date(request.args.get("date", "")) or date.today()
-    trade, errors = {"date": day.isoformat()}, []
+    # "Save and add another" keeps the symbol and strategy, so you only type what is different
+    trade, errors = {"date": day.isoformat(), "symbol": request.args.get("symbol", ""), "strategy": request.args.get("strategy", "")}, []
 
     if request.method == "POST":
         trade, errors = read_trade_form()
@@ -317,6 +446,8 @@ def add_trade():
             trade["screenshots"] = [save_screenshot(data) for data in pictures]
             trades_list.append({"id": new_id(), **trade})
             save_trades(trades_list)
+            if request.form.get("again"):
+                return redirect(url_for("add_trade", date=trade["date"], symbol=trade["symbol"], strategy=trade["strategy"], added=1))
             return redirect(url_for("trade_log"))
         if pictures:
             errors.append("Add your screenshots again before you save.")
@@ -423,6 +554,8 @@ def show_import_start(error=None, code=200):
 
 @app.errorhandler(413)
 def file_too_big(error):
+    if request.path == "/backup":
+        return show_settings("That file is too big to be a backup of this journal."), 413
     if request.path.startswith("/backtest"):
         return show_backtest(errors=["That's more than 200 MB. Add fewer files at a time, or a shorter time."]), 413
     if not request.path.startswith("/import"):
@@ -646,14 +779,49 @@ def remove_practice_trade(session_id, trade_id):
     return redirect(url_for("replay", session_id=session_id, _anchor="results"))
 
 
+# ---------- Settings and backup ----------
+
+def show_settings(problem=None):
+    done = {name: request.args.get(name, 0, int) for name in ("trades", "notes", "sessions")} if "back" in request.args else None
+    return render_template("settings.html", trade_count=len(load_trades()), note_count=len(load_notes()),
+                           deleted=load_deleted(), problem=problem, done=done)
+
+
+@app.route("/backup", methods=["GET", "POST"])  # GET downloads your backup, POST puts one back
+def backup():
+    if request.method == "GET":
+        return send_file(make_backup(), mimetype="application/zip", as_attachment=True, max_age=0,
+                         download_name=f"journal-backup-{date.today()}.zip")
+    request.max_content_length = BIGGEST_BACKUP
+    file = request.files.get("file")
+    if not file or not file.filename:
+        return show_settings("Choose your backup file first."), 400
+    try:
+        added = restore_backup(file.stream)
+    except BackupProblem as problem:
+        return show_settings(str(problem)), 400
+    return redirect(url_for("settings", back=1, **added))
+
+
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     if request.method == "POST":
         save_name(request.form.get("name", ""))
         return redirect(url_for("dashboard"))
-    return render_template("settings.html", trade_count=len(load_trades()), note_count=len(load_notes()),
-                           deleted=load_deleted())
+    return show_settings()
+
+
+def already_running():  # So a second double-click only opens the page
+    with socket.socket() as test:
+        test.settimeout(1)
+        return test.connect_ex(("127.0.0.1", 5000)) == 0
 
 
 if __name__ == "__main__":
+    if "--open" in sys.argv:  # "Start Journal.bat" uses this to open your browser too
+        address = "http://127.0.0.1:5000"
+        if already_running():
+            webbrowser.open(address)
+            sys.exit()
+        threading.Timer(1.5, webbrowser.open, [address]).start()
     app.run(debug=False)  # Set to True only while you are changing the code

@@ -6,26 +6,54 @@
 <h1>Trades</h1>
 {% if all_count %}
 <form method="post" action="{{ url_for('clear') }}"
-      onsubmit="return confirm('Delete all {{ all_count }} trades in your journal?{{ ' This includes trades your search is hiding.' if search }} You can put them back afterwards.')">
+      onsubmit="return confirm('Delete all {{ all_count }} trades in your journal?{{ ' This includes trades your filters are hiding.' if chosen }} You can put them back afterwards.')">
   <button class="delete">Delete all trades</button>
 </form>
 {% endif %}
 </div>
 {{ restore_box(deleted, "trades") }}
 {% if all_count %}
-<form class="periods" role="search">
-  <div class="search">
-    <input name="search" type="search" value="{{ search }}" aria-label="Search trades" placeholder="Symbol, strategy, mistake or note">
-    <button class="button quiet">Search</button>
-    {% if search %}<a href="{{ url_for('trade_log') }}">Show all</a>{% endif %}
-  </div>
-  <p>{{ stats.total_trades }} trade{{ "s" if stats.total_trades != 1 }}, <strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong></p>
+<form class="panel filters" role="search">
+  <label class="look">Search <input name="search" type="search" value="{{ chosen.search }}" placeholder="Symbol, strategy, mistake or note"></label>
+  {% for name, label in [("symbol", "Symbol"), ("strategy", "Strategy"), ("side", "Side"), ("mistake", "Mistake")] if options[name] %}
+  <label>{{ label }}
+    <select name="{{ name }}"><option value="">All</option>
+      {% for option in options[name] %}<option {{ "selected" if option | lower == (chosen[name] or "") | lower }}>{{ option }}</option>{% endfor %}</select></label>
+  {% endfor %}
+  <label>Result
+    <select name="result"><option value="">All</option>
+      {% for value, name in [("win", "Wins"), ("loss", "Losses"), ("even", "Break even")] %}<option value="{{ value }}" {{ "selected" if chosen.result == value }}>{{ name }}</option>{% endfor %}</select></label>
+  <label>From <input type="date" name="first" value="{{ chosen.first }}"></label>
+  <label>To <input type="date" name="last" value="{{ chosen.last }}"></label>
+  {# Filters that come from a click on the Reports page #}
+  {% for name in ["weekday", "hour", "place", "month"] if chosen[name] %}<input type="hidden" name="{{ name }}" value="{{ chosen[name] }}">{% endfor %}
+  <button class="button quiet">Search</button>
 </form>
+<div class="periods found">
+  <p>{{ stats.total_trades }} trade{{ "s" if stats.total_trades != 1 }}, <strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong>{% if stats.total_trades %}, {{ "%.0f" | format(stats.win_rate) }}% won{% endif %}
+    {% for name in ["weekday", "hour", "place", "month"] if chosen[name] %}<span class="tag">{{ chosen[name] }}</span>{% endfor %}</p>
+  {% if chosen %}<a href="{{ url_for('trade_log') }}">Show all trades</a>{% endif %}
+</div>
 {% endif %}
 
 <section class="panel">
-  {% if trades %}{{ trade_table(trades, url_for("trade_log", search=search or none)) }}
-  {% elif all_count %}<p class="empty">No trades match “{{ search }}”.</p>
+  {% if trades %}{{ trade_table(trades, here, pick=True) }}
+  {% elif all_count %}<p class="empty">No trades match these filters.</p>
   {% else %}<p class="empty">No trades yet. <a href="{{ url_for('add_trade') }}">Add your first trade</a> or <a href="{{ url_for('import_page') }}">import a file</a>.</p>{% endif %}
 </section>
+
+{% if trades %}
+<!-- Shows up when you tick trades. forms.js fills in which ones -->
+<form method="post" action="{{ url_for('change_trades') }}" class="pick-bar" hidden>
+  <input type="hidden" name="back" value="{{ here }}">
+  <input type="hidden" name="ids">
+  <strong role="status"></strong>
+  <span><input name="strategy" list="strategy-names" aria-label="Strategy" placeholder="Strategy"><button class="button" name="action" value="strategy">Set strategy</button></span>
+  <span><input name="mistake" list="mistake-names" aria-label="Mistake" placeholder="Mistake"><button class="button" name="action" value="mistake">Add mistake</button></span>
+  <button class="delete" name="action" value="delete">Delete</button>
+  <button type="button" class="plain" data-clear>Cancel</button>
+  <datalist id="strategy-names">{% for name in options.strategy %}<option value="{{ name }}">{% endfor %}</datalist>
+  <datalist id="mistake-names">{% for name in mistakes %}<option value="{{ name }}">{% endfor %}</datalist>
+</form>
+{% endif %}
 {% endblock %}

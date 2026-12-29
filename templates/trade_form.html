@@ -7,8 +7,8 @@
 <label>{{ label }}
   <input name="{{ name }}" type="{{ type }}" {% if type == "number" %}step="any"{% endif %}
          value="{{ trade[name] if trade[name] is defined and trade[name] is not none }}"
-         {% if name == "strategy" %}list="strategies"{% endif %} {{ "required" if required }}>
-  {% if hint %}<small>{{ hint }}</small>{% endif %}
+         {% if name == "strategy" %}list="strategies"{% elif name == "symbol" %}list="symbols"{% endif %} {{ "required" if required }}>
+  {% if hint %}<small {{ "data-pnl-hint" if name == "pnl" }}>{{ hint }}</small>{% endif %}
 </label>
 {% endmacro %}
 
@@ -18,7 +18,9 @@
 <div class="errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>
 {% endif %}
 
-<form method="post" enctype="multipart/form-data" class="panel add medium">
+{% if added %}<p class="done" role="status">Trade saved. Add the next one, or <a href="{{ url_for('trade_log') }}">see your trades</a>.</p>{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="panel add medium" data-points='{{ points | tojson }}'>
   <div class="fields four">
     {{ box("Symbol", "symbol", "text", True) }}
     {{ box("P&L ($)", "pnl", required=True, hint="Use a minus sign for a loss") }}
@@ -26,6 +28,7 @@
     {{ box("Date", "date", "date", True) }}
   </div>
   <datalist id="strategies">{% for name in strategies %}<option value="{{ name }}">{% endfor %}</datalist>
+  <datalist id="symbols">{% for name in symbols %}<option value="{{ name }}">{% endfor %}</datalist>
 
   <fieldset>
     <legend>Chart screenshots</legend>
@@ -40,7 +43,7 @@
     {{ paste_box() }}
   </fieldset>
 
-  <h2>Details <small>All optional</small></h2>
+  <h2>Details <small>All optional. For futures like MNQ, side, size and both prices fill in the P&amp;L</small></h2>
   <div class="fields">
     <label>Side
       <select name="side">
@@ -67,7 +70,7 @@
   </fieldset>
 
   <label>Note <textarea name="note" rows="5" placeholder="Why did you take it, and how did you manage it?">{{ trade.note or "" }}</textarea></label>
-  <div class="actions"><button class="button">Save trade</button><a href="{{ url_for('trade_log') }}">Cancel</a></div>
+  <div class="actions"><button class="button">Save trade</button>{% if not editing %}<button class="button quiet" name="again" value="1">Save and add another</button>{% endif %}<a href="{{ url_for('trade_log') }}">Cancel</a></div>
 </form>
 
 {% if editing %}

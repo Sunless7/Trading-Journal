@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import gauge, month_grid, period_picker %}
+{% from "parts.html" import gauge, month_grid, period_picker, rule_list %}
 {% block title %}Dashboard{% endblock %}
 
 {# "3 wins" in green or "2 losses" in red #}
@@ -36,6 +36,13 @@
   <div class="card tall"><span>Current streak</span>
     <div class="streaks">{{ streak(numbers.day_streak, "day") }}{{ streak(numbers.trade_streak, "trade") }}</div></div>
 </section>
+
+{% if today.total %}
+<section class="panel today">
+  <div><h2>Today's rules</h2><small>Days in a row: <b data-streak>{{ rule_streak }}</b></small></div>
+  {{ rule_list(today) }}
+</section>
+{% endif %}
 
 <div class="overview">
   <section class="panel" id="calendar">
@@ -185,6 +192,13 @@
     </table>
     {% else %}<p class="empty">Tick a mistake on a trade to see what it costs you.</p>{% endif %}
   </section>
+
+  {% if not today.total %}
+  <section class="panel">
+    <h2>Daily rules</h2>
+    <p class="empty">Pick a few rules to tick off each day, and see if keeping them makes you more money. <a href="{{ url_for('rules_page') }}">Set up your rules</a>.</p>
+  </section>
+  {% endif %}
 
   <section class="panel">
     <h2>More numbers</h2>

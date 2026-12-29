@@ -13,6 +13,7 @@ FOLDER = Path(__file__).parent
 TRADES_FILE = FOLDER / "trades.json"
 SETTINGS_FILE = FOLDER / "settings.json"
 NOTES_FILE = FOLDER / "notes.json"
+RULES_FILE = FOLDER / "rules.json"
 DELETED_FILE = FOLDER / "deleted.json"  # What you last cleared, so you can put it back
 SCREENSHOTS_FOLDER = FOLDER / "screenshots"
 DEFAULT_NAME = "Journal"
@@ -87,6 +88,19 @@ def save_note(day, text):  # Saving an empty note removes it
     write_json(NOTES_FILE, notes)
 
 
+def load_rules():  # Your daily rules, your limits, and what you ticked on each day. rules.py uses them
+    empty = {"rules": [], "max_loss": None, "max_trades": None, "since": None, "days": {}}
+    try:
+        with open(RULES_FILE, "r", encoding="utf-8") as file:
+            return {**empty, **json.load(file)}
+    except FileNotFoundError:
+        return empty
+
+
+def save_rules(rules):
+    write_json(RULES_FILE, rules)
+
+
 # ---------- Chart screenshots ----------
 # The pictures are files in the screenshots folder. Each trade keeps a list of its file names.
 
@@ -127,15 +141,17 @@ def delete_screenshots(names):  # Deletes picture files, except any that a trade
 
 # ---------- Clearing the journal ----------
 
-def clear_journal(everything=False):  # Deletes all trades. With everything=True also the notes and the name
+def clear_journal(everything=False):  # Deletes all trades. With everything=True also notes, ticked days and the name
     trades_list, notes = load_trades(), load_notes()
+    rules = load_rules()
     name = load_name()
     copy = {"when": datetime.now().isoformat(sep=" ", timespec="minutes"), "trades": trades_list}
     if everything:
         copy["notes"] = notes
+        copy["rule_days"] = rules["days"]
         if name != DEFAULT_NAME:
             copy["name"] = name
-    if not trades_list and not copy.get("notes") and "name" not in copy:
+    if not trades_list and not copy.get("notes") and not copy.get("rule_days") and "name" not in copy:
         return  # Nothing to clear, so keep the copy from last time
 
     older = load_deleted()
@@ -145,6 +161,8 @@ def clear_journal(everything=False):  # Deletes all trades. With everything=True
         delete_screenshots(screenshot_names(older["trades"]))
     if everything:
         write_json(NOTES_FILE, {})
+        if rules["days"]:  # The rules themselves stay
+            save_rules({**rules, "days": {}})
         save_name("")
 
 
@@ -168,6 +186,9 @@ def restore_deleted():  # Puts the copy back, next to anything you added since
     save_trades(back + trades_list)
     if copy.get("notes"):
         write_json(NOTES_FILE, {**copy["notes"], **load_notes()})  # A newer note on the same day wins
+    if copy.get("rule_days"):
+        rules = load_rules()
+        save_rules({**rules, "days": {**copy["rule_days"], **rules["days"]}})
     if "name" in copy and load_name() == DEFAULT_NAME:
         save_name(copy["name"])
     forget_deleted()

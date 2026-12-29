@@ -59,17 +59,33 @@
 </div>
 {% endmacro %}
 
-{# "back" is the page to return to after deleting a trade #}
-{% macro trade_table(trades, back, show_date=True) %}
+{# The rules of one day. forms.js saves each tick right away #}
+{% macro rule_list(checklist) %}
+<form method="post" action="{{ url_for('tick_rules', text=checklist.day) }}" class="rule-list">
+  {% for rule, kept in checklist.own.items() %}
+  <label class="rule"><input type="checkbox" name="kept" value="{{ rule }}" {{ "checked" if kept }}><span>{{ rule }}</span></label>
+  {% endfor %}
+  {% for rule, kept in checklist.limits.items() %}
+  <p class="rule checked {{ 'broken' if not kept }}"><b aria-hidden="true">{{ "✓" if kept else "✕" }}</b><span>{{ rule }}<small>{{ "Kept so far" if kept and checklist.is_today else "Kept" if kept else "Broken" }}</small></span></p>
+  {% endfor %}
+  <p class="rule-count" role="status">{{ "All kept" if checklist.kept == checklist.total else checklist.kept ~ " of " ~ checklist.total ~ " kept" }}</p>
+  <noscript><button class="button quiet">Save</button></noscript>
+</form>
+{% endmacro %}
+
+{# "back" is the page to return to after deleting a trade. "pick" adds boxes to tick a few at once #}
+{% macro trade_table(trades, back, show_date=True, pick=False) %}
 <div class="scroll">
 <table>
   <tr>
+    {% if pick %}<th><input type="checkbox" data-pick-all aria-label="Select all trades"></th>{% endif %}
     {% if show_date %}<th>Date</th>{% endif %}
     <th>Time</th><th>Chart</th><th>Symbol</th><th>Side</th><th>Strategy</th><th>Mistakes</th>
     <th class="number">R</th><th class="number">P&amp;L</th><th></th>
   </tr>
   {% for trade in trades %}
   <tr>
+    {% if pick %}<td><input type="checkbox" data-pick="{{ trade.id }}" aria-label="Select {{ trade.symbol }} trade from {{ trade.date }}"></td>{% endif %}
     {% if show_date %}<td class="nowrap"><a href="{{ url_for('day_page', text=trade.date) }}">{{ trade.date }}</a></td>{% endif %}
     <td>{{ trade.time or "–" }}</td>
     <td class="nowrap">{{ chart_cell(trade) }}</td>
@@ -87,7 +103,7 @@
       </form></td>
   </tr>
   {% if trade.note %}
-  <tr class="note-row"><td colspan="{{ 10 if show_date else 9 }}">{{ trade.note }}</td></tr>
+  <tr class="note-row">{% if pick %}<td></td>{% endif %}<td colspan="{{ 10 if show_date else 9 }}">{{ trade.note }}</td></tr>
   {% endif %}
   {% endfor %}
 </table>

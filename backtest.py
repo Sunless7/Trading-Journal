@@ -392,6 +392,12 @@ def new_session(name, contract, day, start, fees, account=None):  # "day" can be
     return session
 
 
+def add_sessions(sessions):  # Practice sessions from a backup
+    if sessions:
+        with lock:
+            write_json(SESSIONS_FILE, load_sessions() + sessions)
+
+
 def delete_session(session_id):
     with lock:
         write_json(SESSIONS_FILE, [s for s in load_sessions() if s["id"] != session_id])

@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head>
+  <title>Trading Journal</title>
+  <style>
+    table {
+      border-collapse: collapse;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 8px;
+      text-align: left;
+    }
+    th {
+      background-color: #f2f2f2;
+    }
+  </style>
+</head>
+<body>
+  <table border="1">
+  <tr>
+    <th>Symbol</th><th>P&amp;L</th><th>Strategy</th><th>Date</th>
+  </tr>
+  {% for trade in trades %}
+  <tr>
+    <td>{{ trade["symbol"] }}</td>
+    <td>{{ "%+.2f" | format(trade["pnl"]) }}</td>
+    <td>{{ trade["strategy"] }}</td>
+    <td>{{ trade["date"] }}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<p>Total Trades: {{ total_trades }}</p>
+<p>Winning Trades: {{ winning_trades }}</p>
+<p>Losing Trades: {{ losing_trades }}</p>
+<p>Win Rate: {{ win_rate | round(1) }}%</p>
+<p>Profit Factor: {{ profit_factor }}</p>
+<p>Total P&L: ${{ "%.2f" | format(total_pnl) }}</p>
+</body>
+</html>

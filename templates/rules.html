@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "parts.html" import rule_list %}
+{% block title %}Rules{% endblock %}
+
+{% macro average(name, side) %}
+<div><dt>{{ name }} <small>{{ side.days }} trading day{{ "s" if side.days != 1 }}</small></dt>
+  <dd class="{{ side.pnl | tone }}">{{ side.pnl | money if side.days else "–" }}</dd></div>
+{% endmacro %}
+
+{% block content %}
+<h1>Rules</h1>
+{% if errors %}<div class="errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
+
+{% if checklist.total %}
+<div class="columns rules-top">
+  <section class="panel">
+    <h2>Today <small>{{ checklist.day | nice_date }}</small></h2>
+    {{ rule_list(checklist) }}
+  </section>
+
+  <section class="panel">
+    <h2>Your streak</h2>
+    <p class="big-number"><strong data-streak>{{ progress.streak }}</strong> in a row with every rule kept</p>
+    <dl class="facts">
+      <div><dt>Longest streak</dt><dd>{{ progress.best }} day{{ "s" if progress.best != 1 }}</dd></div>
+      <div><dt>Days with every rule kept</dt><dd>{{ progress.full_days }} of {{ progress.days }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h2>Does it pay off?</h2>
+    {% if progress.kept.days and progress.broken.days %}
+    <dl class="facts">
+      {{ average("Average day when you kept every rule", progress.kept) }}
+      {{ average("Average day when you broke one", progress.broken) }}
+    </dl>
+    {% if progress.kept.days + progress.broken.days < 20 %}<p class="hint">Give it about 20 trading days before you trust these numbers.</p>{% endif %}
+    {% else %}
+    <p class="empty">Once you have trading days where you kept every rule and days where you broke one, you can compare their profit here.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="columns rules-top">
+<section class="panel">
+  <h2>Last six months</h2>
+  <div class="scroll">
+    <div class="heat">
+      <div class="heat-days" aria-hidden="true">{% for name in ["Mon", "", "Wed", "", "Fri", "", "Sun"] %}<span>{{ name }}</span>{% endfor %}</div>
+      {% for week in progress.weeks %}
+      <div>
+        {% set first = week[0].day %}
+        <span class="heat-month">{{ first.strftime("%b") if loop.first or first.day <= 7 }}</span>
+        {% for box in week %}
+        {% if box.future %}<i></i>{% else %}
+        {% set words = (box.day | nice_date) ~ ": " ~ ("%.0f%% of your rules kept" | format(box.share * 100) if box.share is not none else "not filled in") %}
+        <a href="{{ url_for('day_page', text=box.day) }}" class="{{ 'level-%d' | format(box.level) if box.level is not none }}" title="{{ words }}" aria-label="{{ words }}"></a>{% endif %}
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  <p class="heat-key">Broke them all {% for level in range(5) %}<i class="level-{{ level }}"></i>{% endfor %} Kept them all</p>
+  <p class="hint">Click a day to tick its rules. A day you traded without ticking anything counts as rules not kept.</p>
+</section>
+
+{% if progress.rules %}
+<section class="panel">
+  <h2>Which rules are hardest</h2>
+  <table>
+    <tr><th>Rule</th><th class="wide" aria-hidden="true"></th><th class="number">Days kept</th></tr>
+    {% for row in progress.rules %}
+    <tr><td>{{ row.name }}</td><td class="wide" aria-hidden="true"><div class="share"><i style="width: {{ row.share }}%"></i></div></td>
+        <td class="number">{{ row.kept }} of {{ row.days }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+</div>
+{% endif %}
+
+<section class="panel medium">
+  <h2>{{ "Change your rules" if checklist.total else "Write your own rules" }}</h2>
+  {% if not checklist.total %}<p class="lead">Pick a few rules, tick them off each day, and see if sticking to them makes you more money.</p>{% endif %}
+  <form method="post" class="add">
+    <label>One rule per line, up to {{ most }}
+      <textarea name="text" rows="6" placeholder="Waited for my setup">{{ typed.text }}</textarea></label>
+    <div class="chips" data-ideas><span class="hint">Click to add:</span>
+      {% for idea in ideas %}<button type="button" class="add-shot">{{ idea }}</button>{% endfor %}</div>
+    <h2>Limits <small>Optional, checked for you from your trades</small></h2>
+    <div class="fields">
+      <label>Most you want to lose in a day ($) <input name="max_loss" inputmode="decimal" value="{{ typed.max_loss or '' }}"></label>
+      <label>Most trades in a day <input name="max_trades" inputmode="numeric" value="{{ typed.max_trades or '' }}"></label>
+    </div>
+    <div class="actions"><button class="button">Save rules</button></div>
+    <p class="hint">Days you already filled in keep the rules they had. Limits always use the numbers above.</p>
+  </form>
+</section>
+{% endblock %}

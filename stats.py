@@ -1,5 +1,6 @@
 # The newer stats. They build on the calculations in your own functions.py.
 import math
+from datetime import datetime
 
 from functions import (calculate_average_loss, calculate_average_win, calculate_profit_factor,
                        calculate_total_pnl, calculate_win_rate, count_trades)
@@ -15,7 +16,10 @@ GROUPINGS = {
     "hour": "Time of day",
     "side": "Long or short",
     "mistake": "Mistake",
+    "place": "Trade of the day",
+    "month": "Month",
 }
+PLACES = ["1st trade", "2nd trade", "3rd trade", "4th trade", "5th trade or later"]
 
 
 def r_multiple(trade):  # Profit compared to what you risked: 2 means you made twice your risk
@@ -161,7 +165,20 @@ def journal_score(trades_list):
     }
 
 
-def group_names(trade, grouping):  # Which group (or groups) a trade belongs to
+def places_in_day(trades_list):  # Whether a trade was your first, second, third... of its day, as {id: 0, 1, 2...}
+    counts, places = {}, {}
+    for trade in reversed(newest_first(trades_list)):
+        places[trade["id"]] = counts.get(trade["date"], 0)
+        counts[trade["date"]] = places[trade["id"]] + 1
+    return places
+
+
+def group_names(trade, grouping, places=None):  # Which group (or groups) a trade belongs to
+    if grouping == "place":
+        return [PLACES[min(places[trade["id"]], len(PLACES) - 1)]]
+    if grouping == "month":
+        day = parse_date(trade["date"])
+        return [f"{day:%B %Y}"] if day else []
     if grouping == "weekday":
         day = parse_date(trade["date"])
         return [WEEKDAYS[day.weekday()]] if day else []
@@ -176,8 +193,9 @@ def group_names(trade, grouping):  # Which group (or groups) a trade belongs to
 
 def breakdown(trades_list, grouping):  # Stats for each strategy, symbol, weekday and so on
     groups = {}
+    places = places_in_day(trades_list) if grouping == "place" else None
     for trade in trades_list:
-        for name in group_names(trade, grouping):
+        for name in group_names(trade, grouping, places):
             key = name.lower()  # Capital letters are ignored
             if key not in groups:
                 groups[key] = {"name": name, "trades": []}
@@ -192,7 +210,9 @@ def breakdown(trades_list, grouping):  # Stats for each strategy, symbol, weekda
     # Days and hours read best in order, everything else from best to worst
     if grouping == "weekday":
         rows.sort(key=lambda row: WEEKDAYS.index(row["name"]))
-    elif grouping == "hour":
+    elif grouping == "month":
+        rows.sort(key=lambda row: datetime.strptime(row["name"], "%B %Y"), reverse=True)
+    elif grouping in ("hour", "place"):
         rows.sort(key=lambda row: row["name"])
     else:
         rows.sort(key=lambda row: row["total_pnl"], reverse=True)
@@ -202,3 +222,36 @@ def breakdown(trades_list, grouping):  # Stats for each strategy, symbol, weekda
     for row in rows:
         row["bar"] = round(abs(row["total_pnl"]) / biggest * 100, 1)
     return rows
+
+
+# ---------- What stands out ----------
+
+ENOUGH = 5  # Fewer trades than this is mostly luck, so it isn't mentioned
+
+
+def filter_trades(trades_list, chosen):  # chosen is like {"symbol": "NQ", "weekday": "Monday"}. Empty ones are ignored
+    places = places_in_day(trades_list)  # Counted before anything is left out
+    for grouping, name in chosen.items():
+        if name:
+            trades_list = [trade for trade in trades_list
+                           if name.lower() in [other.lower() for other in group_names(trade, grouping, places)]]
+    return trades_list
+
+
+def stand_outs(trades_list):  # Up to two groups that cost you the most and two that made you the most
+    good, bad = [], []
+    for grouping in GROUPINGS:
+        if grouping == "month":
+            continue
+        rows = [row for row in breakdown(trades_list, grouping) if row["total_trades"] >= ENOUGH]
+        if not rows or (len(rows) < 2 and grouping != "mistake"):  # Nothing to compare it with
+            continue
+        best = max(rows, key=lambda row: row["total_pnl"])
+        worst = min(rows, key=lambda row: row["total_pnl"])
+        if best["total_pnl"] > 0 and grouping != "mistake":
+            good.append({**best, "grouping": grouping})
+        if worst["total_pnl"] < 0:
+            bad.append({**worst, "grouping": grouping})
+    good.sort(key=lambda row: row["total_pnl"], reverse=True)
+    bad.sort(key=lambda row: row["total_pnl"])
+    return {"good": good[:2], "bad": bad[:2]}

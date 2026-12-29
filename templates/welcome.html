@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Welcome{% endblock %}
+{% block content %}
+<h1>Welcome to your journal</h1>
+<p class="lead">Your stats, calendar and score show up here after your first trade. How do you want to start?</p>
+<div class="choices">
+  <section class="panel">
+    <h2>Import your trades</h2>
+    <p>Bring in your closed trades from TradingView or another broker's CSV file.</p>
+    <a class="button" href="{{ url_for('import_page') }}">Import trades</a>
+  </section>
+  <section class="panel">
+    <h2>Add one yourself</h2>
+    <p>Type in a trade and paste a screenshot of your chart. Only four boxes are needed.</p>
+    <a class="button" href="{{ url_for('add_trade') }}">Add trade</a>
+  </section>
+  <section class="panel">
+    <h2>Practice first</h2>
+    <p>Replay old futures charts and trade them candle by candle, without risking money.</p>
+    <a class="button" href="{{ url_for('backtest') }}">Open backtest</a>
+  </section>
+</div>
+<p class="hint">Used this journal before? <a href="{{ url_for('settings', _anchor='backup') }}">Put back a backup</a>. You can also <a href="{{ url_for('rules_page') }}">set your daily rules</a> now.</p>
+{% endblock %}
