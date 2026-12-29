@@ -2,6 +2,14 @@
 
 A free trading journal that runs on your own computer. Built with Python and Flask.
 
+![The dashboard with stat cards, a month calendar, the journal score and the running P&L](pictures/dashboard.png)
+
+| Replay old futures prices | See what works and what costs you |
+|---|---|
+| ![The replay with MNQ and ES charts and an order panel](pictures/replay.png) | ![The reports page with results for each strategy](pictures/reports.png) |
+
+The pictures show sample data, not real results.
+
 - **Dashboard**: stat cards, a month calendar, a score from 0 to 100, your running P&L, streaks and weekdays, by week,
   month, year or in total, in dark or light mode
 - **Trades**: log side, size, prices, risk, mistakes and notes. For futures the P&L is worked out from your prices.
@@ -88,6 +96,9 @@ reset your journal. Answering yes there deletes all your trades for good, so mak
 
 ## Keep it on your own computer
 This is built for one person on their own computer. It has no logins, so do not put it online as it is.
+
+## License
+Free to use, change and share under the [MIT License](LICENSE).
 
 ## How it was built
 I wrote the stats functions (`functions.py`) and the terminal version (`trading_journal.py`) with AI guidance. The web app was built mostly by AI (Claude).
