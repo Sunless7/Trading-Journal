@@ -2,30 +2,40 @@
 {% block title %}Calendar{% endblock %}
 {% block content %}
 <h1>Calendar</h1>
-<section class="panel">
-  <div class="month">
-    <a href="{{ url_for('calendar_page', month=previous) }}">&larr; Previous</a>
-    <h2>{{ title }} <span class="{{ month_total | tone }}">{{ month_total | money }}</span></h2>
-    <a href="{{ url_for('calendar_page', month=following) }}">Next &rarr;</a>
+<div class="periods">
+  <div class="stepper">
+    <a href="{{ url_for('calendar_page', month=previous) }}" aria-label="Previous month">&larr;</a>
+    <strong>{{ title }}</strong>
+    <a href="{{ url_for('calendar_page', month=following) }}" aria-label="Next month">&rarr;</a>
   </div>
+  <strong class="figure {{ month_total | tone }}">{{ month_total | money }}</strong>
+</div>
 
-  <div class="calendar">
-    {% for name in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
-      <div class="weekday">{{ name }}</div>
-    {% endfor %}
+<div class="scroll">
+<div class="calendar">
+  {% for name in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Week"] %}
+    <div class="weekday">{{ name }}</div>
+  {% endfor %}
 
-    {% for week in weeks %}
-      {% for day in week %}
-        <div class="day {{ 'outside' if not day.in_month }}
-                    {{ (day.pnl | tone) if day.pnl is not none and day.in_month }}">
-          <span>{{ day.number }}</span>
-          {% if day.count and day.in_month %}
-            <strong>{{ day.pnl | money }}</strong>
-            <small>{{ day.count }} trade{{ "s" if day.count > 1 }}</small>
-          {% endif %}
-        </div>
-      {% endfor %}
+  {% for week in weeks %}
+    {% for day in week.days %}
+      <a href="{{ url_for('day_page', text=day.date) }}" aria-label="{{ day.date | nice_date }}{% if day.count %}, {{ day.pnl | money }}{% endif %}"
+         class="day {{ 'outside' if not day.in_month }} {{ (day.pnl | tone) if day.count and day.in_month }}">
+        <span>{{ day.date.day }}{% if day.note %} <em>note</em>{% endif %}</span>
+        {% if day.count and day.in_month %}
+          <strong>{{ day.pnl | money }}</strong>
+          <small>{{ day.count }} trade{{ "s" if day.count > 1 }}</small>
+        {% endif %}
+      </a>
     {% endfor %}
-  </div>
-</section>
+    <div class="week-total">
+      {% if week.count %}
+        <strong class="{{ week.pnl | tone }}">{{ week.pnl | money }}</strong>
+        <small>{{ week.count }} trade{{ "s" if week.count > 1 }}</small>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>
+</div>
+<p class="hint">Open a day to see its trades and write a note.</p>
 {% endblock %}

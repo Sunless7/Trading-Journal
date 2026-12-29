@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "parts.html" import period_picker %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<h1>Reports</h1>
+{{ period_picker("reports", view, period, {"by": grouping}) }}
+
+<section class="panel">
+  <div class="tabs wrap">
+    {% for key, name in groupings.items() %}
+      <a href="{{ url_for('reports', by=key, view=view, day=period.first if period else none) }}"
+         {% if key == grouping %}class="active" aria-current="page"{% endif %}>{{ name }}</a>
+    {% endfor %}
+  </div>
+
+  {% if rows %}
+  <div class="scroll">
+  <table class="report">
+    <tr><th>{{ groupings[grouping] }}</th><th class="wide" aria-hidden="true"></th><th class="number">P&amp;L</th><th class="number">Trades</th>
+        <th class="number">Win rate</th><th class="number">Profit factor</th><th class="number">Average trade</th><th class="number">Average R</th></tr>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.name }}</td>
+      <td class="wide" aria-hidden="true"><div class="compare"><i class="{{ row.total_pnl | tone }}" style="width: {{ row.bar / 2 }}%"></i></div></td>
+      <td class="number {{ row.total_pnl | tone }}">{{ row.total_pnl | money }}</td>
+      <td class="number">{{ row.total_trades }}</td>
+      <td class="number">{{ "%.0f" | format(row.win_rate) }}%</td>
+      <td class="number">{{ row.profit_factor }}</td>
+      <td class="number {{ row.average_trade | tone }}">{{ row.average_trade | money }}</td>
+      <td class="number">{{ row.average_r | r }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% if grouping == "mistake" %}<p class="hint">A trade with two mistakes counts under both.</p>
+  {% elif grouping in ("hour", "side") %}<p class="hint">Only trades where you filled this in are counted.</p>{% endif %}
+  {% elif grouping in ("hour", "side", "mistake") %}
+    <p class="empty">No trades with this filled in{{ " for this " ~ view if period }}. You can add it when you open a trade.</p>
+  {% else %}
+    <p class="empty">No trades{{ " in this " ~ view if period else " yet" }}.</p>
+  {% endif %}
+</section>
+{% endblock %}

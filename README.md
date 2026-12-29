@@ -1,6 +1,12 @@
 # Trading Journal
 
-A small trading journal that runs on your own computer: dashboard, trade log, calendar and P&L chart. Built with Python and Flask.
+A free trading journal that runs on your own computer. Built with Python and Flask.
+
+- **Dashboard**: P&L line, daily results and key stats by week, month, year or in total
+- **Trades**: log side, size, prices, risk, mistakes and notes, then search and edit them
+- **Import**: load closed trades from TradingView (Balance history) or another broker's CSV file
+- **Calendar**: every day's result, weekly totals, and a page per day with your own note
+- **Reports**: compare strategies, symbols, weekdays, time of day, long and short, and mistakes
 
 ## Run it
 1. Install Python 3.
@@ -11,7 +17,8 @@ A small trading journal that runs on your own computer: dashboard, trade log, ca
 4. Start it with `py app.py` (Mac/Linux: `python3 app.py`).
 5. Open http://127.0.0.1:5000
 
-Name your journal on the **Settings** page. Your trades are saved in `trades.json` on your own computer.
+Name your journal on the **Settings** page. Your trades are saved in `trades.json` and your daily notes in
+`notes.json`, both on your own computer. Copy those two files somewhere safe to back up your journal.
 
 There is also a terminal version: `py trading_journal.py`.
 

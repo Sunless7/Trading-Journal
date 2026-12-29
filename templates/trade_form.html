@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit trade" if editing else "Add trade" }}{% endblock %}
+
+{# One text box. An empty value shows as empty, but 0 stays 0 #}
+{% macro box(label, name, type="number", required=False, hint="") %}
+<label>{{ label }}
+  <input name="{{ name }}" type="{{ type }}" {% if type == "number" %}step="any"{% endif %}
+         value="{{ trade[name] if trade[name] is defined and trade[name] is not none }}"
+         {% if name == "strategy" %}list="strategies"{% endif %} {{ "required" if required }}>
+  {% if hint %}<small>{{ hint }}</small>{% endif %}
+</label>
+{% endmacro %}
+
+{% block content %}
+<h1>{{ "Edit trade" if editing else "Add trade" }}</h1>
+{% if errors %}
+<div class="errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>
+{% endif %}
+
+<form method="post" class="panel add medium">
+  <div class="fields four">
+    {{ box("Symbol", "symbol", "text", True) }}
+    {{ box("P&L ($)", "pnl", required=True, hint="Use a minus sign for a loss") }}
+    {{ box("Strategy", "strategy", "text", True) }}
+    {{ box("Date", "date", "date", True) }}
+  </div>
+  <datalist id="strategies">{% for name in strategies %}<option value="{{ name }}">{% endfor %}</datalist>
+
+  <h2>Details <small>All optional</small></h2>
+  <div class="fields">
+    <label>Side
+      <select name="side">
+        {% for value, name in [("", "Not set"), ("Long", "Long"), ("Short", "Short")] %}
+        <option value="{{ value }}" {{ "selected" if (trade.side or "") == value }}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {{ box("Time", "time", "time") }}
+    {{ box("Size", "size") }}
+    {{ box("Risk ($)", "risk", hint="What you'd lose at your stop") }}
+    {{ box("Entry price", "entry") }}
+    {{ box("Exit price", "exit") }}
+  </div>
+
+  <fieldset>
+    <legend>Mistakes</legend>
+    <div class="chips">
+      {% for name in choices %}
+      <label class="chip"><input type="checkbox" name="mistakes" value="{{ name }}" {{ "checked" if name | lower in ticked }}><span>{{ name }}</span></label>
+      {% endfor %}
+    </div>
+    <label>Other mistakes <input name="other_mistakes" placeholder="Separate with commas"></label>
+  </fieldset>
+
+  <label>Note <textarea name="note" rows="5" placeholder="Why did you take it, and how did you manage it?">{{ trade.note or "" }}</textarea></label>
+  <div class="actions"><button class="button">Save trade</button><a href="{{ url_for('trade_log') }}">Cancel</a></div>
+</form>
+
+{% if editing %}
+<form method="post" action="{{ url_for('delete_trade', trade_id=editing) }}" onsubmit="return confirm('Delete this trade? You can\'t undo this.')">
+  <button class="delete">Delete trade</button>
+</form>
+{% endif %}
+{% endblock %}

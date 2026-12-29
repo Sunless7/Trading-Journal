@@ -1,56 +1,109 @@
 {% extends "base.html" %}
+{% from "parts.html" import period_picker %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <h1>Dashboard</h1>
+{{ period_picker("dashboard", view, period) }}
 
-<section class="cards">
-  <div class="card"><span>Total P&amp;L</span><strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong></div>
-  <div class="card"><span>Win rate</span><strong>{{ "%.1f" | format(stats.win_rate) }}%</strong><small>{{ stats.winning_trades }} wins · {{ stats.losing_trades }} losses</small></div>
-  <div class="card"><span>Profit factor</span><strong>{{ stats.profit_factor }}</strong></div>
-  <div class="card"><span>Average win</span><strong class="{{ stats.average_win | tone }}">{{ stats.average_win | money }}</strong></div>
-  <div class="card"><span>Average loss</span><strong class="{{ stats.average_loss | tone }}">{{ stats.average_loss | money }}</strong></div>
-  <div class="card"><span>Trades</span><strong>{{ stats.total_trades }}</strong></div>
+<section class="panel hero">
+  <div class="headline">
+    <div>
+      <span>Net P&amp;L</span>
+      <strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong>
+    </div>
+    <p>{{ stats.total_trades }} trade{{ "s" if stats.total_trades != 1 }} over {{ stats.total_days }} day{{ "s" if stats.total_days != 1 }}</p>
+  </div>
+
+  {% if chart %}
+  <!-- chart.js shows the details of the day under your mouse -->
+  <div class="chart {{ chart.final | tone }}" tabindex="0" role="img"
+       aria-label="Running total of your P&amp;L, with daily results below it. Use the left and right arrow keys to read each day.">
+    <div class="plot curve">
+      {% for label in chart.labels %}
+        <span class="level" style="top: {{ label.y }}%">{{ label.value | money }}</span>
+      {% endfor %}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="0" x2="100" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}"/>
+        <polygon points="{{ chart.area }}"/>
+        <polyline points="{{ chart.line }}"/>
+      </svg>
+      <i class="dot" style="left: {{ chart.points[-1].x }}%; top: {{ chart.points[-1].y }}%"></i>
+    </div>
+    <div class="plot bars">
+      <i class="base" style="top: {{ chart.bar_zero }}%"></i>
+      {% for p in chart.points %}
+        <i class="bar {{ p.pnl | tone }}" style="left: {{ p.x }}%; width: {{ chart.slot }}%; top: {{ p.bar_top }}%; height: {{ p.bar_size }}%"
+           data-x="{{ p.x }}" data-y="{{ p.y }}" data-day="{{ p.day | nice_date }}"
+           data-pnl="{{ p.pnl | money }}" data-total="{{ p.total | money }}"></i>
+      {% endfor %}
+    </div>
+    <div class="crosshair" hidden></div>
+    <div class="tooltip" role="status" hidden><strong></strong><span></span><span></span></div>
+  </div>
+  <div class="range"><span>{{ chart.points[0].day | nice_date }}</span><span>{{ chart.points[-1].day | nice_date }}</span></div>
+  <details>
+    <summary>Show as a table</summary>
+    <div class="scroll"><table>
+      <tr><th>Day</th><th class="number">Trades</th><th class="number">P&amp;L</th><th class="number">Running total</th></tr>
+      {% for p in chart.points | reverse %}
+      <tr><td><a href="{{ url_for('day_page', text=p.day) }}">{{ p.day | nice_date }}</a></td><td class="number">{{ p.count }}</td>
+          <td class="number {{ p.pnl | tone }}">{{ p.pnl | money }}</td><td class="number">{{ p.total | money }}</td></tr>
+      {% endfor %}
+    </table></div>
+  </details>
+  {% elif period %}
+    <p class="empty">No trades in this {{ view }}. Use the arrows to look at another one, or <a href="{{ url_for('add_trade') }}">add a trade</a>.</p>
+  {% else %}
+    <p class="empty">Your P&amp;L line starts with your first trade. <a href="{{ url_for('add_trade') }}">Add a trade</a> or <a href="{{ url_for('import_page') }}">import a file</a>.</p>
+  {% endif %}
 </section>
 
-<section class="panel">
-  <h2>Total P&amp;L over time</h2>
-  {% if chart %}
-    <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" class="chart {{ chart.final | tone }}">
-      <line x1="0" x2="{{ chart.width }}" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}" class="zero"/>
-      <polyline points="{{ chart.line }}"/>
-      {% for p in chart.points if p.day %}
-        <circle cx="{{ p.x }}" cy="{{ p.y }}" r="5"><title>{{ p.day }}: {{ p.value | money }}</title></circle>
-      {% endfor %}
-    </svg>
-    <div class="range"><span>{{ chart.first_day }}</span><span>{{ chart.last_day }}</span></div>
-  {% else %}
-    <p class="empty">Add a trade to see your line.</p>
-  {% endif %}
+<section class="stats">
+  <div><span>Win rate</span><strong>{{ "%.1f" | format(stats.win_rate) }}%</strong><small>{{ stats.winning_trades }} won, {{ stats.losing_trades }} lost</small></div>
+  <div><span>Winning days</span><strong>{{ "%.1f" | format(stats.day_win_rate) }}%</strong><small>{{ stats.winning_days }} of {{ stats.total_days }} days</small></div>
+  <div><span>Profit factor</span><strong>{{ stats.profit_factor }}</strong><small>Money won for each $1 lost</small></div>
+  <div><span>Average trade</span><strong class="{{ stats.average_trade | tone }}">{{ stats.average_trade | money }}</strong><small>What one trade makes you</small></div>
+  <div><span>Average win</span><strong class="{{ stats.average_win | tone }}">{{ stats.average_win | money }}</strong></div>
+  <div><span>Average loss</span><strong class="{{ stats.average_loss | tone }}">{{ stats.average_loss | money }}</strong></div>
+  <div><span>Max drawdown</span><strong class="{{ stats.max_drawdown | tone }}">{{ stats.max_drawdown | money }}</strong><small>Biggest fall from a high point</small></div>
+  <div><span>Average R</span><strong>{{ stats.average_r | r }}</strong><small>{{ "Profit compared to risk" if stats.average_r is not none else "Fill in risk on a trade to see this" }}</small></div>
 </section>
 
 <div class="columns">
   <section class="panel">
-    <h2>By strategy</h2>
+    <h2>Strategies</h2>
+    {% if strategies %}
     <table>
-      <tr><th>Strategy</th><th>Trades</th><th>Wins</th><th>P&amp;L</th></tr>
-      {% for s in strategies %}
-      <tr><td>{{ s.name }}</td><td>{{ s.count }}</td><td>{{ s.wins }}</td><td class="{{ s.pnl | tone }}">{{ s.pnl | money }}</td></tr>
-      {% else %}
-      <tr><td colspan="4" class="empty">Nothing yet.</td></tr>
+      <tr><th>Strategy</th><th class="number">Trades</th><th class="number">Win rate</th><th class="number">P&amp;L</th></tr>
+      {% for row in strategies %}
+      <tr><td>{{ row.name }}</td><td class="number">{{ row.total_trades }}</td><td class="number">{{ "%.0f" | format(row.win_rate) }}%</td><td class="number {{ row.total_pnl | tone }}">{{ row.total_pnl | money }}</td></tr>
       {% endfor %}
     </table>
+    {% else %}<p class="empty">Your best and worst strategies show up here.</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>What your mistakes cost</h2>
+    {% if mistakes %}
+    <table>
+      <tr><th>Mistake</th><th class="number">Trades</th><th class="number">P&amp;L</th></tr>
+      {% for row in mistakes %}
+      <tr><td>{{ row.name }}</td><td class="number">{{ row.total_trades }}</td><td class="number {{ row.total_pnl | tone }}">{{ row.total_pnl | money }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="empty">Tick a mistake on a trade to see what it costs you.</p>{% endif %}
   </section>
 
   <section class="panel">
     <h2>Recent trades</h2>
+    {% if recent %}
     <table>
-      <tr><th>Date</th><th>Symbol</th><th>P&amp;L</th></tr>
-      {% for position, trade in recent %}
-      <tr><td>{{ trade.date }}</td><td>{{ trade.symbol | upper }}</td><td class="{{ trade.pnl | tone }}">{{ trade.pnl | money }}</td></tr>
-      {% else %}
-      <tr><td colspan="3" class="empty">Nothing yet.</td></tr>
+      <tr><th>Date</th><th>Symbol</th><th class="number">P&amp;L</th></tr>
+      {% for trade in recent %}
+      <tr><td>{{ trade.date }}</td><td><a href="{{ url_for('edit_trade', trade_id=trade.id) }}">{{ trade.symbol | upper }}</a></td><td class="number {{ trade.pnl | tone }}">{{ trade.pnl | money }}</td></tr>
       {% endfor %}
     </table>
+    {% else %}<p class="empty">Nothing yet.</p>{% endif %}
   </section>
 </div>
 {% endblock %}

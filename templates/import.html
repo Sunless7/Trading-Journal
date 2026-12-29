@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Import trades{% endblock %}
+{% block content %}
+<h1>Import trades</h1>
+{% if error %}<div class="errors" role="alert"><p>{{ error }}</p></div>{% endif %}
+{% for item in imports if item.id == done %}
+<div class="done" role="status"><p>{{ item.count }} trade{{ "s" if item.count != 1 }} imported from {{ item.file }}.
+  <a href="{{ url_for('trade_log') }}">See your trades</a></p></div>
+{% endfor %}
+
+<section class="panel medium">
+  <h2>From TradingView</h2>
+  <ol class="steps">
+    <li>Open the trading panel under your chart.</li>
+    <li>Open the menu with your account name and choose Export data (or Download data).</li>
+    <li>Pick Balance history and save the file. TradingView needs to be set to English.</li>
+  </ol>
+  <h2>From another broker</h2>
+  <p>Export your closed trades as a CSV file. It needs a symbol, a date and a profit or loss for each trade.</p>
+</section>
+
+<form method="post" enctype="multipart/form-data" class="panel add medium">
+  <label>CSV file <input type="file" name="file" accept=".csv,.txt,.tsv,text/csv" required></label>
+  <label>Strategy for these trades <input name="strategy" placeholder="Leave empty to use “Imported”">
+    <small>You can change it on each trade later</small></label>
+  <div class="actions"><button class="button">Preview trades</button><span class="hint">Nothing is saved yet</span></div>
+</form>
+
+{% if imports %}
+<section class="panel medium">
+  <h2>Past imports</h2>
+  <div class="scroll"><table>
+    <tr><th>Imported</th><th>File</th><th class="number">Trades</th><th class="number">P&amp;L</th><th></th></tr>
+    {% for item in imports %}
+    <tr>
+      <td class="nowrap">{{ item.when[:16] }}</td><td>{{ item.file }}</td><td class="number">{{ item.count }}</td>
+      <td class="number {{ item.pnl | tone }}">{{ item.pnl | money }}</td>
+      <td class="number">
+        <form method="post" action="{{ url_for('undo_import', import_id=item.id) }}"
+              onsubmit="return confirm('Remove the {{ item.count }} trades from this import, with any notes you added to them?')">
+          <button class="delete small" aria-label="Undo import of {{ item.file }}">Undo</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

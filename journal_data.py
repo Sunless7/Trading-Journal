@@ -1,15 +1,27 @@
 # Everything about reading, saving and arranging trades for the web pages.
-# The maths for the stats still lives in your own functions.py.
+# The basic maths lives in your own functions.py, the newer maths in stats.py.
 import calendar
 import json
 import os
-from datetime import date, datetime
+import uuid
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-# trades.json sits in the same folder as this file
-TRADES_FILE = Path(__file__).parent / "trades.json"
-SETTINGS_FILE = Path(__file__).parent / "settings.json"
+# These files sit in the same folder as this one
+FOLDER = Path(__file__).parent
+TRADES_FILE = FOLDER / "trades.json"
+SETTINGS_FILE = FOLDER / "settings.json"
+NOTES_FILE = FOLDER / "notes.json"
 DEFAULT_NAME = "Journal"
+
+
+# ---------- Reading and saving ----------
+
+def write_json(path, data):  # Writes to a temporary file first, so a crash cannot leave half a file
+    temp_file = path.with_suffix(".tmp")
+    with open(temp_file, "w", encoding="utf-8") as file:
+        json.dump(data, file, indent=4)
+    os.replace(temp_file, path)
 
 
 def load_name():  # The journal name chosen on the Settings page
@@ -21,24 +33,58 @@ def load_name():  # The journal name chosen on the Settings page
 
 
 def save_name(name):  # An empty name goes back to the default
-    with open(SETTINGS_FILE, "w", encoding="utf-8") as file:
-        json.dump({"name": name.strip()[:40] or DEFAULT_NAME}, file, indent=4)
+    write_json(SETTINGS_FILE, {"name": name.strip()[:40] or DEFAULT_NAME})
 
 
 def load_trades():  # Returns the list of saved trades (empty if there is no file yet)
     try:
-        with open(TRADES_FILE, "r") as file:
-            return json.load(file)
+        with open(TRADES_FILE, "r", encoding="utf-8") as file:
+            trades_list = json.load(file)
     except FileNotFoundError:
         return []
 
+    # Trades from trading_journal.py or older versions have no id yet, so give them one
+    without_id = [trade for trade in trades_list if "id" not in trade]
+    if without_id:
+        for trade in without_id:
+            trade["id"] = new_id()
+        save_trades(trades_list)
+    return trades_list
 
-def save_trades(trades_list):  # Writes to a temporary file first, so a crash cannot leave half a file
-    temp_file = TRADES_FILE.with_suffix(".tmp")
-    with open(temp_file, "w") as file:
-        json.dump(trades_list, file, indent=4)
-    os.replace(temp_file, TRADES_FILE)
 
+def save_trades(trades_list):
+    write_json(TRADES_FILE, trades_list)
+
+
+def new_id():
+    return uuid.uuid4().hex
+
+
+def find_trade(trades_list, trade_id):  # The trade with this id, or None
+    for trade in trades_list:
+        if trade["id"] == trade_id:
+            return trade
+    return None
+
+
+def load_notes():  # Daily notes, stored as {"2026-12-29": "text"}
+    try:
+        with open(NOTES_FILE, "r", encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return {}
+
+
+def save_note(day, text):  # Saving an empty note removes it
+    notes = load_notes()
+    if text.strip():
+        notes[day.isoformat()] = text.strip()
+    else:
+        notes.pop(day.isoformat(), None)
+    write_json(NOTES_FILE, notes)
+
+
+# ---------- Dates and periods ----------
 
 def parse_date(text):  # Turns "2026-12-06" into a date, or None if it is not a valid date
     try:
@@ -47,10 +93,58 @@ def parse_date(text):  # Turns "2026-12-06" into a date, or None if it is not a 
         return None
 
 
-def newest_first(trades_list):  # Returns (position in the file, trade) pairs, newest date first
+def get_period(name, day):  # The week, month or year that contains this day (weeks start on Monday)
+    if name == "week":
+        first = day - timedelta(days=day.weekday())
+        last = first + timedelta(days=6)
+        title = f"{first.strftime('%b')} {first.day} – {last.strftime('%b')} {last.day}, {last.year}"
+    elif name == "month":
+        first = day.replace(day=1)
+        last = day.replace(day=calendar.monthrange(day.year, day.month)[1])
+        title = day.strftime("%B %Y")
+    else:
+        first = date(day.year, 1, 1)
+        last = date(day.year, 12, 31)
+        title = str(day.year)
+
+    return {
+        "first": first,
+        "last": last,
+        "title": title,
+        "previous": first - timedelta(days=1),  # A day inside the period before
+        "following": last + timedelta(days=1),  # A day inside the period after
+    }
+
+
+def trades_between(trades_list, first, last):  # Only the trades from first to last, both days included
+    chosen = []
+    for trade in trades_list:
+        day = parse_date(trade["date"])
+        if day is not None and first <= day <= last:
+            chosen.append(trade)
+    return chosen
+
+
+# ---------- Arranging trades ----------
+
+def newest_first(trades_list):  # Sorted by date, then time, then the order you added them
     numbered = list(enumerate(trades_list))
-    numbered.sort(key=lambda pair: (parse_date(pair[1]["date"]) or date.min, pair[0]), reverse=True)
-    return numbered
+    numbered.sort(key=lambda pair: (parse_date(pair[1]["date"]) or date.min,
+                                    pair[1].get("time") or "", pair[0]), reverse=True)
+    return [trade for _, trade in numbered]
+
+
+def search_trades(trades_list, text):  # Looks in the symbol, strategy, side, mistakes and note
+    text = text.strip().lower()
+    if not text:
+        return trades_list
+    found = []
+    for trade in trades_list:
+        parts = [trade["symbol"], trade["strategy"], trade.get("side") or "",
+                 trade.get("note") or ""] + trade.get("mistakes", [])
+        if text in " ".join(parts).lower():
+            found.append(trade)
+    return found
 
 
 def pnl_by_day(trades_list):  # Adds up the P&L and number of trades for each day
@@ -66,56 +160,68 @@ def pnl_by_day(trades_list):  # Adds up the P&L and number of trades for each da
     return days
 
 
-def strategy_summary(trades_list):  # Groups trades by strategy name (capital letters are ignored)
-    groups = {}
-    for trade in trades_list:
-        key = trade["strategy"].strip().lower()
-        if key not in groups:
-            groups[key] = {"name": trade["strategy"].strip(), "count": 0, "wins": 0, "pnl": 0}
-        groups[key]["count"] += 1
-        groups[key]["pnl"] += trade["pnl"]
-        if trade["pnl"] > 0:
-            groups[key]["wins"] += 1
-    return sorted(groups.values(), key=lambda group: group["pnl"], reverse=True)
-
-
-def build_chart(trades_list, width=800, height=240, pad=16):  # Works out the points of the P&L line
+def build_chart(trades_list):
+    # Every position is a percentage (0 to 100) of the drawing, so it fits any screen size
     days = pnl_by_day(trades_list)
     if not days:
         return None
 
     # Running total: start at 0, then add each day in date order
     total = 0
-    values = [(None, 0)]
+    values = [0]
     for day in sorted(days):
         total += days[day]["pnl"]
-        values.append((day, total))
+        values.append(total)
 
-    highest = max(value for _, value in values)
-    lowest = min(value for _, value in values)
+    highest = max(values)
+    lowest = min(values)
     spread = (highest - lowest) or 1
 
-    def y_of(value):  # In a drawing, y = 0 is the TOP, so bigger numbers need a smaller y
-        return round(pad + (highest - value) / spread * (height - 2 * pad), 1)
+    def y_of(value):  # In a drawing, 0 is the TOP, so bigger numbers need a smaller y
+        return round(5 + (highest - value) / spread * 90, 2)
 
-    step = (width - 2 * pad) / (len(values) - 1)
+    slot = 100 / len(values)
+
+    def x_of(index):
+        return round((index + 0.5) * slot, 3)
+
+    # The bars under the line: one per day, up for a profit and down for a loss
+    top = max(0, max(info["pnl"] for info in days.values()))
+    bottom = min(0, min(info["pnl"] for info in days.values()))
+    bar_spread = (top - bottom) or 1
+    bar_zero = top / bar_spread * 100
+
     points = []
-    for index, (day, value) in enumerate(values):
-        points.append({"x": round(pad + index * step, 1), "y": y_of(value), "day": day, "value": value})
+    for index, day in enumerate(sorted(days), start=1):
+        pnl = days[day]["pnl"]
+        size = abs(pnl) / bar_spread * 100
+        points.append({
+            "day": day, "pnl": pnl, "count": days[day]["count"], "total": values[index],
+            "x": x_of(index), "y": y_of(values[index]),
+            "bar_top": round(bar_zero - size if pnl > 0 else bar_zero, 2),
+            "bar_size": round(size, 2),
+        })
 
+    # Label 0, plus the highest and lowest value when they are not too close to it
+    labels = [{"y": y_of(0), "value": 0}]
+    for value in (highest, lowest):
+        if abs(y_of(value) - y_of(0)) > 12:
+            labels.append({"y": y_of(value), "value": value})
+
+    line = " ".join(f"{x_of(index)},{y_of(value)}" for index, value in enumerate(values))
     return {
-        "width": width,
-        "height": height,
         "points": points,
-        "line": " ".join(f"{p['x']},{p['y']}" for p in points),
+        "line": line,
+        "area": f"{x_of(0)},{y_of(0)} {line} {x_of(len(values) - 1)},{y_of(0)}",
+        "slot": round(slot, 3),
         "zero_y": y_of(0),
-        "first_day": min(days),
-        "last_day": max(days),
+        "bar_zero": round(bar_zero, 2),
+        "labels": labels,
         "final": total,
     }
 
 
-def build_calendar(trades_list, year, month):  # A list of weeks, each with 7 day boxes
+def build_calendar(trades_list, notes, year, month):  # A list of weeks, each with 7 day boxes and a total
     days = pnl_by_day(trades_list)
     weeks = []
     for week in calendar.Calendar(firstweekday=0).monthdatescalendar(year, month):
@@ -123,12 +229,18 @@ def build_calendar(trades_list, year, month):  # A list of weeks, each with 7 da
         for day in week:
             info = days.get(day)
             boxes.append({
-                "number": day.day,
+                "date": day,
                 "in_month": day.month == month,
                 "pnl": info["pnl"] if info else None,
                 "count": info["count"] if info else 0,
+                "note": day.isoformat() in notes,
             })
-        weeks.append(boxes)
+        shown = [box for box in boxes if box["in_month"] and box["count"]]
+        weeks.append({
+            "days": boxes,
+            "pnl": sum(box["pnl"] for box in shown),
+            "count": sum(box["count"] for box in shown),
+        })
 
-    month_total = sum(info["pnl"] for day, info in days.items() if (day.year, day.month) == (year, month))
+    month_total = sum(week["pnl"] for week in weeks)
     return weeks, month_total

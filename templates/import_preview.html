@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Check your import{% endblock %}
+{% block content %}
+<h1>Check your import</h1>
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="file_name" value="{{ file_name }}">
+  <input type="hidden" name="checked" value="{{ checked }}">
+  <textarea name="text" hidden>
+{{ text }}</textarea>
+
+  {% if missing %}
+  <div class="errors" role="alert"><p>Choose the column for: {{ missing | join(", ") }}. Then update the preview.</p></div>
+  {% elif changed and fresh %}
+  <div class="errors" role="alert"><p>You changed something, so the preview is updated. Check it, then import.</p></div>
+  {% endif %}
+
+  {% if result %}
+  <section class="panel">
+    <p class="hint">{{ kind }}: {{ file_name }}</p>
+    <div class="counts">
+      <div><span>New trades</span><strong>{{ fresh | length }}</strong></div>
+      <div><span>P&amp;L of new trades</span><strong class="{{ total | tone }}">{{ total | money }}</strong></div>
+      <div><span>Already in your journal</span><strong>{{ known | length }}</strong></div>
+      <div><span>Rows left out</span><strong>{{ result.skipped | length }}</strong></div>
+    </div>
+    {% if result.undecided and not order %}
+    <p class="hint warning">Dates like 03/04/2026 can mean two things. They're read as month first here. If that's wrong, change Date order below.</p>
+    {% endif %}
+    {% if result.zeros and not skip_zero %}
+    <p class="hint warning">{{ result.zeros }} row{{ "s have" if result.zeros != 1 else " has" }} a P&amp;L of $0.00. Some brokers list opening orders that way. If so, tick “Leave out trades with $0.00 P&amp;L” below.</p>
+    {% endif %}
+    <div class="actions import-actions">
+      {% if fresh %}<button class="button" name="action" value="import">Import {{ fresh | length }} trade{{ "s" if fresh | length != 1 }}</button>
+      {% else %}<p>There's nothing new to import.</p>{% endif %}
+      <a href="{{ url_for('import_page') }}">Choose another file</a>
+    </div>
+  </section>
+  {% endif %}
+
+  <details class="panel" {{ "open" if missing or changed or not fresh or result.undecided }}>
+    <summary>Change how the file is read</summary>
+    <div class="add settings">
+      <div class="fields four">
+        {% for field, label in labels.items() %}
+        <label>{{ label }}
+          <select name="column_{{ field }}">
+            <option value="">Not in the file</option>
+            {% for header in headers %}
+            <option value="{{ loop.index0 }}" {{ "selected" if columns[field] == loop.index0 }}>{{ header or "Column " ~ loop.index }}{% if headers.count(header) > 1 %} (column {{ loop.index }}){% endif %}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endfor %}
+        <label>Date order
+          <select name="order">
+            {% for value, name in [("", "Work it out"), ("month", "Month first"), ("day", "Day first")] %}
+            <option value="{{ value }}" {{ "selected" if order == value }}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Strategy if the file has none <input name="strategy" value="{{ strategy }}" placeholder="Imported"></label>
+        <label>Symbol if the file has none <input name="symbol" value="{{ symbol }}"></label>
+      </div>
+      <p class="hint">Fees and commission are taken off the P&amp;L. If your broker already did that, set them to “Not in the file”.</p>
+      <label class="check"><input type="checkbox" name="skip_zero" {{ "checked" if skip_zero }}> Leave out trades with $0.00 P&amp;L</label>
+      <div class="actions"><button class="button quiet" name="action" value="preview">Update preview</button></div>
+    </div>
+  </details>
+</form>
+
+{% if fresh %}
+<section class="panel">
+  <h2>New trades{% if fresh | length > 200 %} <small>Showing the newest 200</small>{% endif %}</h2>
+  <div class="scroll preview"><table>
+    <tr><th>Date</th><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="number">Size</th><th class="number">Entry</th><th class="number">Exit</th><th class="number">P&amp;L</th></tr>
+    {% for trade in fresh[:200] %}
+    <tr><td class="nowrap">{{ trade.date }}</td><td>{{ trade.time or "–" }}</td><td><strong>{{ trade.symbol }}</strong></td><td>{{ trade.side or "–" }}</td><td>{{ trade.strategy }}</td>
+        {% for name in ["size", "entry", "exit"] %}<td class="number">{{ "–" if trade[name] is none else "%.10g" | format(trade[name]) }}</td>{% endfor %}
+        <td class="number {{ trade.pnl | tone }}">{{ trade.pnl | money }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endif %}
+
+{% if result and result.skipped %}
+<section class="panel">
+  <h2>Rows left out{% if result.skipped | length > 100 %} <small>Showing the first 100</small>{% endif %}</h2>
+  <div class="scroll preview"><table>
+    <tr><th>Line</th><th>Why</th><th>Row</th></tr>
+    {% for row in result.skipped[:100] %}<tr><td>{{ row.line }}</td><td>{{ row.reason }}</td><td>{{ row.text }}</td></tr>{% endfor %}
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

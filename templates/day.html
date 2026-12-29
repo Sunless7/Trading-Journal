@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "parts.html" import trade_table %}
+{% block title %}{{ day | nice_date }}{% endblock %}
+{% block content %}
+<h1>{{ day | nice_date }}</h1>
+<div class="periods">
+  <div class="stepper">
+    <a href="{{ url_for('day_page', text=previous) }}" aria-label="Previous day">&larr;</a>
+    <a href="{{ url_for('calendar_page', month=day.strftime('%Y-%m')) }}">Back to calendar</a>
+    <a href="{{ url_for('day_page', text=following) }}" aria-label="Next day">&rarr;</a>
+  </div>
+  {% if trades %}<strong class="figure {{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong>{% endif %}
+</div>
+
+<section class="panel">
+  <h2>Trades</h2>
+  {% if trades %}
+    {{ trade_table(trades, show_date=False) }}
+    <p class="hint">{{ stats.winning_trades }} won, {{ stats.losing_trades }} lost. Profit factor {{ stats.profit_factor }}.</p>
+  {% else %}
+    <p class="empty">No trades on this day. <a href="{{ url_for('add_trade', date=day) }}">Add one</a>.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <form method="post" class="add">
+    <label for="note"><h2>Daily note</h2></label>
+    <textarea id="note" name="note" rows="8" placeholder="How did the day go? What would you repeat, and what would you change?">{{ note }}</textarea>
+    <div class="actions"><button class="button">Save note</button>{% if saved %}<span role="status">Note saved</span>{% endif %}</div>
+  </form>
+</section>
+{% endblock %}
