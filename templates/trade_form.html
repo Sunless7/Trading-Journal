@@ -21,6 +21,7 @@
 {% if added %}<p class="done" role="status">Trade saved. Add the next one, or <a href="{{ url_for('trade_log') }}">see your trades</a>.</p>{% endif %}
 
 <form method="post" enctype="multipart/form-data" class="panel add medium" data-points='{{ points | tojson }}'>
+  <input type="hidden" name="back" value="{{ back }}">
   <div class="fields four">
     {{ box("Symbol", "symbol", "text", True) }}
     {{ box("P&L ($)", "pnl", required=True, hint="Use a minus sign for a loss") }}
@@ -70,11 +71,12 @@
   </fieldset>
 
   <label>Note <textarea name="note" rows="5" placeholder="Why did you take it, and how did you manage it?">{{ trade.note or "" }}</textarea></label>
-  <div class="actions"><button class="button">Save trade</button>{% if not editing %}<button class="button quiet" name="again" value="1">Save and add another</button>{% endif %}<a href="{{ url_for('trade_log') }}">Cancel</a></div>
+  <div class="actions"><button class="button">Save trade</button>{% if not editing %}<button class="button quiet" name="again" value="1">Save and add another</button>{% endif %}<a href="{{ back }}">Cancel</a></div>
 </form>
 
 {% if editing %}
 <form method="post" action="{{ url_for('delete_trade', trade_id=editing) }}" onsubmit="return confirm('Delete this trade{{ ' and its screenshots' if screenshots }}? You can\'t undo this.')">
+  <input type="hidden" name="back" value="{{ back }}">
   <button class="delete">Delete trade</button>
 </form>
 {% endif %}

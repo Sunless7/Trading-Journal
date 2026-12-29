@@ -28,6 +28,20 @@ def write_json(path, data):  # Writes to a temporary file first, so a crash cann
     os.replace(temp_file, path)
 
 
+class DamagedFile(Exception):  # A data file that can't be read. app.py shows a page that says what to do
+    pass
+
+
+def read_json(path, empty):  # What is in the file, or "empty" if there is no file yet
+    try:
+        with open(path, "r", encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return empty
+    except ValueError:  # Half a file, or not JSON at all
+        raise DamagedFile(path.name) from None
+
+
 def load_name():  # The journal name chosen on the Settings page
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8") as file:
@@ -41,11 +55,7 @@ def save_name(name):  # An empty name goes back to the default
 
 
 def load_trades():  # Returns the list of saved trades (empty if there is no file yet)
-    try:
-        with open(TRADES_FILE, "r", encoding="utf-8") as file:
-            trades_list = json.load(file)
-    except FileNotFoundError:
-        return []
+    trades_list = read_json(TRADES_FILE, [])
 
     # Trades from trading_journal.py or older versions have no id yet, so give them one
     without_id = [trade for trade in trades_list if "id" not in trade]
@@ -72,11 +82,7 @@ def find_trade(trades_list, trade_id):  # The trade with this id, or None
 
 
 def load_notes():  # Daily notes, stored as {"2026-12-29": "text"}
-    try:
-        with open(NOTES_FILE, "r", encoding="utf-8") as file:
-            return json.load(file)
-    except FileNotFoundError:
-        return {}
+    return read_json(NOTES_FILE, {})
 
 
 def save_note(day, text):  # Saving an empty note removes it
@@ -90,11 +96,7 @@ def save_note(day, text):  # Saving an empty note removes it
 
 def load_rules():  # Your daily rules, your limits, and what you ticked on each day. rules.py uses them
     empty = {"rules": [], "max_loss": None, "max_trades": None, "since": None, "days": {}}
-    try:
-        with open(RULES_FILE, "r", encoding="utf-8") as file:
-            return {**empty, **json.load(file)}
-    except FileNotFoundError:
-        return empty
+    return {**empty, **read_json(RULES_FILE, {})}
 
 
 def save_rules(rules):
@@ -205,9 +207,10 @@ def forget_deleted():  # Deletes the copy for good, with the screenshots only it
 
 def parse_date(text):  # Turns "2026-12-06" into a date, or None if it is not a valid date
     try:
-        return datetime.strptime(str(text).strip(), "%Y-%m-%d").date()
+        day = datetime.strptime(str(text).strip(), "%Y-%m-%d").date()
     except ValueError:
         return None
+    return day if 1900 <= day.year <= 2200 else None  # A year like 0026 or 9999 is a typing mistake
 
 
 def get_period(name, day):  # The week, month or year that contains this day (weeks start on Monday)

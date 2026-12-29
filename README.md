@@ -20,7 +20,8 @@ A free trading journal that runs on your own computer. Built with Python and Fla
 
 ## Run it
 On Windows: install Python 3 from python.org, download this project (**Code → Download ZIP**), unzip it and double-click
-**Start Journal.bat**. It installs Flask the first time and opens the journal in your browser. Close its window to stop.
+**Start Journal.bat** in File Explorer (in VS Code a double-click only shows the file as text). It installs Flask the
+first time and opens the journal in your browser. Close its window to stop.
 
 Or start it from a terminal:
 1. Install Python 3.
@@ -31,17 +32,61 @@ Or start it from a terminal:
 4. Start it with `py app.py` (Mac/Linux: `python3 app.py`).
 5. Open http://127.0.0.1:5000
 
-Name your journal on the **Settings** page. Your trades are saved in `trades.json`, your daily notes in `notes.json`,
-your rules in `rules.json` and your chart pictures in the `screenshots` folder, all on your own computer. Use
-**Download backup** on the Settings page to keep a copy somewhere safe.
+Name your journal on the **Settings** page.
+
+## Your data
+Everything stays in the journal's own folder on your computer:
+
+| File | What is in it |
+|---|---|
+| `trades.json` | your trades |
+| `notes.json` | your daily notes |
+| `rules.json` | your rules and what you ticked |
+| `settings.json` | the name of your journal |
+| `backtests.json` | your practice sessions |
+| `deleted.json` | what you last cleared, so you can put it back |
+| `screenshots` | your chart pictures |
+| `prices` | the price files you added for backtesting |
+
+- **Make backups.** Settings → **Download backup** gives you one file with everything except the prices. Keep it somewhere
+  outside this folder. **Put back a backup** on the same page loads it again.
+- **Deleting:** deleting one trade, or the ones you ticked, is for good. After **Delete all trades** or a reset you can put
+  them back.
+- **Getting a newer version:** download a backup and close the journal first. Then unzip the new version over the old
+  folder. Your own files are not part of the download, so they stay.
+- **If the journal says a file is damaged:** move that file to another folder, open Settings and put back your last
+  backup.
 
 ## Backtesting
 Prices are not part of this project. The **Backtest** page shows where to get free ones and reads the CSV files.
-They are saved in the `prices` folder and your practice trades in `backtests.json`, both only on your own computer.
-Times are New York time.
+Times are New York time. Practice trades are kept apart from your real trades and don't change your stats.
 
-There is also a terminal version: `py trading_journal.py`.
+Good to know:
+- **Candles:** every candle ends up exactly like in your price file, but the moves inside a one-minute candle are made up.
+- **Stops and targets:** if one candle reaches both, you get the stop. Real trades can get worse prices than this.
+- **Contracts:** index futures change to a new contract in March, June, September and December. A dashed line shows where,
+  and an open trade is closed just before it.
+- **SMT lines** show up 3 candles later, once the high or low is clear. They are a reason to look closer, not a signal.
+- **Drawings:** right-click the chart and pick **Remove all drawings** to clear them. Price alerts stay. Ctrl+Z brings
+  the drawings back until you close or reload the page.
 
+| Key | What it does |
+|---|---|
+| Space | play or pause |
+| → and ← | next candle, back one candle |
+| Delete | remove the selected drawing |
+| Ctrl+Z | undo |
+| Esc | stop drawing |
+| Alt+R | reset the chart view |
+| Alt+A | add an alert |
+
+**Help** at the top of the replay explains the rest.
+
+## Terminal version
+`py trading_journal.py` asks for your trades in the terminal and uses the same `trades.json`. It first asks if you want to
+reset your journal. Answering yes there deletes all your trades for good, so make a backup first.
+
+## Keep it on your own computer
 This is built for one person on their own computer. It has no logins, so do not put it online as it is.
 
 ## How it was built

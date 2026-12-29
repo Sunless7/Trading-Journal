@@ -95,7 +95,7 @@
     <td>{% for name in trade.mistakes or [] %}<span class="tag">{{ name }}</span>{% else %}–{% endfor %}</td>
     <td class="number">{{ trade | r_multiple | r }}</td>
     <td class="number {{ trade.pnl | tone }}">{{ trade.pnl | money }}</td>
-    <td class="number"><a href="{{ url_for('edit_trade', trade_id=trade.id) }}" aria-label="Open {{ trade.symbol }} trade from {{ trade.date }}">Open</a>
+    <td class="number"><a href="{{ url_for('edit_trade', trade_id=trade.id, back=back) }}" aria-label="Open {{ trade.symbol }} trade from {{ trade.date }}">Open</a>
       <form method="post" action="{{ url_for('delete_trade', trade_id=trade.id) }}" class="inline"
             onsubmit="return confirm('Delete this trade{{ ' and its screenshots' if trade.screenshots }}? You can\'t undo this.')">
         <input type="hidden" name="back" value="{{ back }}">

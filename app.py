@@ -20,7 +20,7 @@ from backtest import (ACCOUNTS, BIGGEST_PRICES, CONTRACTS, MARKETS, SECOND_CHART
 from backup import BIGGEST_BACKUP, BackupProblem, make_backup, restore_backup
 from importer import (BIGGEST, KNOWN_NAMES, FileProblem, build_trades, guess_columns, import_kind, past_imports,
                       read_files, split_known)
-from journal_data import (SCREENSHOT_NAME, SCREENSHOTS_FOLDER, build_calendar, build_chart, clear_journal,
+from journal_data import (DamagedFile, SCREENSHOT_NAME, SCREENSHOTS_FOLDER, build_calendar, build_chart, clear_journal,
                           delete_screenshots, find_trade, forget_deleted, get_period, load_deleted, load_name,
                           load_notes, load_rules, load_trades, new_id, newest_first, parse_date, picture_type,
                           restore_deleted, save_name, save_note, save_screenshot, save_trades,
@@ -358,7 +358,7 @@ def read_trade_form():  # Checks what was typed. Returns the trade and a list of
 
     day = parse_date(typed["date"])
     if day is None:
-        errors.append("Pick a valid date.")
+        errors.append("Pick a valid date, with a year like 2026.")
 
     if typed["time"]:
         try:
@@ -407,9 +407,13 @@ def read_screenshots():  # The pictures that were sent with a form, and a list o
     return pictures, errors
 
 
-def go_back():  # Returns to the page a button was on, but only ever to a page of this journal
-    back = request.form.get("back", "")
-    return redirect(back if back.startswith(("/trades", "/day/")) else url_for("trade_log"))
+def page_before():  # The page you came from, but only ever a page of this journal
+    back = request.values.get("back", "")
+    return back if back.startswith(("/trades", "/day/")) else url_for("trade_log")
+
+
+def go_back():
+    return redirect(page_before())
 
 
 def mistake_choices(trades_list):  # The common mistakes and any you have used before
@@ -424,7 +428,7 @@ def show_trade_form(trade, errors, trades_list, editing, screenshots=()):
     choices = mistake_choices(trades_list + [trade])
     ticked = [name.lower() for name in trade.get("mistakes", [])]
     return render_template(
-        "trade_form.html", trade=trade, errors=errors, editing=editing,
+        "trade_form.html", trade=trade, errors=errors, editing=editing, back=page_before(),
         choices=choices, ticked=ticked, screenshots=screenshots, points=POINTS, added="added" in request.args,
         symbols=[row["name"] for row in breakdown(trades_list, "symbol")],
         strategies=[row["name"] for row in breakdown(trades_list, "strategy")],
@@ -466,7 +470,7 @@ def edit_trade(trade_id):
         trade, errors = read_trade_form()
         pictures, picture_errors = read_screenshots()
         errors += picture_errors
-        if not errors:
+        if not errors:  # Saves the changes and returns to the list you came from
             removed = [name for name in saved_trade.get("screenshots", [])
                        if name in request.form.getlist("remove_screenshots")]
             kept = [name for name in saved_trade.get("screenshots", []) if name not in removed]
@@ -474,7 +478,7 @@ def edit_trade(trade_id):
             saved_trade["screenshots"] = kept + [save_screenshot(data) for data in pictures]
             save_trades(trades_list)
             delete_screenshots(removed)
-            return redirect(url_for("trade_log"))
+            return go_back()
         if pictures:
             errors.append("Add your screenshots again before you save.")
     return show_trade_form(trade, errors, trades_list, editing=trade_id,
@@ -550,6 +554,20 @@ COLUMN_LABELS = {"symbol": "Symbol", "pnl": "P&L", "date": "Date closed", "time"
 def show_import_start(error=None, code=200):
     return render_template("import.html", error=error, imports=past_imports(load_trades()),
                            done=request.args.get("done")), code
+
+
+@app.errorhandler(DamagedFile)
+def file_is_damaged(problem):
+    return render_template("problem.html", errors=[
+        f"The file {problem} in your journal folder is damaged, so it can't be read. Nothing in it was changed.",
+        "Move that file to another folder. Then open Settings and put back your last backup."]), 500
+
+
+@app.errorhandler(500)
+def something_broke(error):
+    return render_template("problem.html", errors=[
+        "Something went wrong in the journal. Your saved trades are still there.",
+        "Go back and try again. If it keeps happening, the black window of the journal shows what went wrong."]), 500
 
 
 @app.errorhandler(413)

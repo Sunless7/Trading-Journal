@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from itertools import chain, islice
 from threading import Lock
 
-from journal_data import FOLDER, new_id, parse_date, write_json
+from journal_data import FOLDER, new_id, parse_date, read_json, write_json
 from stats import get_stats
 
 PRICES_FOLDER = FOLDER / "prices"
@@ -346,11 +346,7 @@ lock = Lock()  # Saving happens often while you replay, so only one change at a 
 
 
 def load_sessions():
-    try:
-        with open(SESSIONS_FILE, "r", encoding="utf-8") as file:
-            return json.load(file)
-    except FileNotFoundError:
-        return []
+    return read_json(SESSIONS_FILE, [])
 
 
 def find_session(session_id, sessions=None):
