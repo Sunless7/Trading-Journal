@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "parts.html" import paste_box, shot %}
 {% block title %}{{ "Edit trade" if editing else "Add trade" }}{% endblock %}
 
 {# One text box. An empty value shows as empty, but 0 stays 0 #}
@@ -17,7 +18,7 @@
 <div class="errors" role="alert">{% for error in errors %}<p>{{ error }}</p>{% endfor %}</div>
 {% endif %}
 
-<form method="post" class="panel add medium">
+<form method="post" enctype="multipart/form-data" class="panel add medium">
   <div class="fields four">
     {{ box("Symbol", "symbol", "text", True) }}
     {{ box("P&L ($)", "pnl", required=True, hint="Use a minus sign for a loss") }}
@@ -25,6 +26,19 @@
     {{ box("Date", "date", "date", True) }}
   </div>
   <datalist id="strategies">{% for name in strategies %}<option value="{{ name }}">{% endfor %}</datalist>
+
+  <fieldset>
+    <legend>Chart screenshots</legend>
+    {% if screenshots %}
+    <div class="gallery shots">
+      {% for name in screenshots %}
+      <div>{{ shot(name, trade.symbol ~ ", " ~ trade.date) }}
+        <label class="check"><input type="checkbox" name="remove_screenshots" value="{{ name }}"> Remove</label></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {{ paste_box() }}
+  </fieldset>
 
   <h2>Details <small>All optional</small></h2>
   <div class="fields">
@@ -57,7 +71,7 @@
 </form>
 
 {% if editing %}
-<form method="post" action="{{ url_for('delete_trade', trade_id=editing) }}" onsubmit="return confirm('Delete this trade? You can\'t undo this.')">
+<form method="post" action="{{ url_for('delete_trade', trade_id=editing) }}" onsubmit="return confirm('Delete this trade{{ ' and its screenshots' if screenshots }}? You can\'t undo this.')">
   <button class="delete">Delete trade</button>
 </form>
 {% endif %}

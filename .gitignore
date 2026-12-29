@@ -2,6 +2,7 @@
 trades.json
 notes.json
 deleted.json
+screenshots/
 *.tmp
 settings.json
 __pycache__/

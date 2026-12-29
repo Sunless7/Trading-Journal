@@ -48,7 +48,7 @@
       <td class="number {{ item.pnl | tone }}">{{ item.pnl | money }}</td>
       <td class="number">
         <form method="post" action="{{ url_for('undo_import', import_id=item.id) }}"
-              onsubmit="return confirm('Remove the {{ item.count }} trades from this import, with any notes you added to them?')">
+              onsubmit="return confirm('Remove the {{ item.count }} trades from this import, with any notes and screenshots you added to them?')">
           <button class="delete small" aria-label="Undo import of {{ item.file }}">Undo</button>
         </form>
       </td>

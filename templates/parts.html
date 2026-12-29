@@ -33,19 +33,46 @@
 </div>
 {% endmacro %}
 
+{# One picture that opens big when you click it. screenshots.js does the big view #}
+{% macro shot(name, caption, hidden=False) %}
+<a class="shot" href="{{ url_for('screenshot', name=name) }}" data-caption="{{ caption }}" target="_blank" {{ "hidden" if hidden }}><img src="{{ url_for('screenshot', name=name) }}" alt="Chart: {{ caption }}" loading="lazy"></a>
+{%- endmacro %}
+
+{# Where you paste, drop or pick pictures. screenshots.js makes it work and shows the pictures below it #}
+{% macro paste_box() %}
+<label class="drop">
+  <strong>Press Ctrl+V to paste a screenshot</strong>
+  <span>First press PrtSc (or Win+Shift+S) and crop the part you want. You can also drop pictures here or click to pick files.</span>
+  <input type="file" name="screenshots" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+</label>
+<div class="gallery new-shots" aria-live="polite"></div>
+{% endmacro %}
+
+{# The first screenshot of a trade, how many more there are, and a button to add one #}
+{% macro chart_cell(trade) %}
+{% set names = trade.screenshots or [] %}
+<div class="shots">
+  {% for name in names %}{{ shot(name, trade.symbol ~ ", " ~ trade.date ~ ", " ~ (trade.pnl | money), hidden=not loop.first) }}{% endfor %}
+  {% if names | length > 1 %}<small>+{{ names | length - 1 }}</small>{% endif %}
+  <button type="button" class="add-shot" data-action="{{ url_for('change_screenshots', trade_id=trade.id) }}" data-name="{{ trade.symbol }}, {{ trade.date }}"
+          aria-label="Add a chart to the {{ trade.symbol }} trade from {{ trade.date }}">{{ "+" if names else "Add chart" }}</button>
+</div>
+{% endmacro %}
+
 {# "back" is the page to return to after deleting a trade #}
 {% macro trade_table(trades, back, show_date=True) %}
 <div class="scroll">
 <table>
   <tr>
     {% if show_date %}<th>Date</th>{% endif %}
-    <th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th>Mistakes</th>
+    <th>Time</th><th>Chart</th><th>Symbol</th><th>Side</th><th>Strategy</th><th>Mistakes</th>
     <th class="number">R</th><th class="number">P&amp;L</th><th></th>
   </tr>
   {% for trade in trades %}
   <tr>
     {% if show_date %}<td class="nowrap"><a href="{{ url_for('day_page', text=trade.date) }}">{{ trade.date }}</a></td>{% endif %}
     <td>{{ trade.time or "–" }}</td>
+    <td class="nowrap">{{ chart_cell(trade) }}</td>
     <td><strong>{{ trade.symbol | upper }}</strong></td>
     <td>{{ trade.side or "–" }}</td>
     <td>{{ trade.strategy }}</td>
@@ -54,15 +81,33 @@
     <td class="number {{ trade.pnl | tone }}">{{ trade.pnl | money }}</td>
     <td class="number"><a href="{{ url_for('edit_trade', trade_id=trade.id) }}" aria-label="Open {{ trade.symbol }} trade from {{ trade.date }}">Open</a>
       <form method="post" action="{{ url_for('delete_trade', trade_id=trade.id) }}" class="inline"
-            onsubmit="return confirm('Delete this trade? You can\'t undo this.')">
+            onsubmit="return confirm('Delete this trade{{ ' and its screenshots' if trade.screenshots }}? You can\'t undo this.')">
         <input type="hidden" name="back" value="{{ back }}">
         <button class="delete small" aria-label="Delete {{ trade.symbol }} trade from {{ trade.date }}">Delete</button>
       </form></td>
   </tr>
   {% if trade.note %}
-  <tr class="note-row"><td colspan="{{ 9 if show_date else 8 }}">{{ trade.note }}</td></tr>
+  <tr class="note-row"><td colspan="{{ 10 if show_date else 9 }}">{{ trade.note }}</td></tr>
   {% endif %}
   {% endfor %}
 </table>
 </div>
+
+<!-- "Add chart" opens this box for the trade you clicked -->
+<dialog class="viewer paste-window" aria-labelledby="paste-title">
+  <form method="post" enctype="multipart/form-data" class="add">
+    <h2 id="paste-title">Add chart</h2>
+    <input type="hidden" name="back" value="{{ back }}">
+    <input type="hidden" name="replace">
+    {{ paste_box() }}
+    <p class="empty" role="status"></p>
+    <div class="actions"><button class="button" disabled>Save chart</button><button type="button" class="button quiet" data-close>Cancel</button></div>
+  </form>
+</dialog>
+
+<!-- "Remove" in the big view sends this -->
+<form method="post" class="remove-shot" hidden>
+  <input type="hidden" name="back" value="{{ back }}">
+  <input type="hidden" name="remove">
+</form>
 {% endmacro %}

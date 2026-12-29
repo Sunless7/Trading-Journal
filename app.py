@@ -3,13 +3,15 @@ import math
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
-from flask import Flask, abort, redirect, render_template, request, url_for
+from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
 
 from importer import (BIGGEST, KNOWN_NAMES, FileProblem, build_trades, guess_columns, import_kind, past_imports,
                       read_files, split_known)
-from journal_data import (build_calendar, build_chart, clear_journal, find_trade, forget_deleted, get_period,
-                          load_deleted, load_name, load_notes, load_trades, new_id, newest_first, parse_date,
-                          restore_deleted, save_name, save_note, save_trades, search_trades, trades_between)
+from journal_data import (SCREENSHOT_NAME, SCREENSHOTS_FOLDER, build_calendar, build_chart, clear_journal,
+                          delete_screenshots, find_trade, forget_deleted, get_period, load_deleted, load_name,
+                          load_notes, load_trades, new_id, newest_first, parse_date, picture_type,
+                          restore_deleted, save_name, save_note, save_screenshot, save_trades,
+                          screenshot_names, search_trades, trades_between)
 from stats import GROUPINGS, breakdown, get_stats, r_multiple
 
 app = Flask(__name__)
@@ -235,7 +237,27 @@ def read_trade_form():  # Checks what was typed. Returns the trade and a list of
     return trade, errors
 
 
-def show_trade_form(trade, errors, trades_list, editing):
+def read_screenshots():  # The pictures that were sent with a form, and a list of problems
+    pictures, errors = [], []
+    for file in request.files.getlist("screenshots"):
+        data = file.read()
+        if not data:
+            continue
+        if len(data) > BIGGEST:
+            errors.append(f"{file.filename} is bigger than 10 MB.")
+        elif picture_type(data) is None:
+            errors.append(f"{file.filename} isn't a picture that works here. Use PNG, JPG, WebP or GIF.")
+        else:
+            pictures.append(data)
+    return pictures, errors
+
+
+def go_back():  # Returns to the page a button was on, but only ever to a page of this journal
+    back = request.form.get("back", "")
+    return redirect(back if back.startswith(("/trades", "/day/")) else url_for("trade_log"))
+
+
+def show_trade_form(trade, errors, trades_list, editing, screenshots=()):
     # Offer the common mistakes and any you have used before
     choices = list(COMMON_MISTAKES)
     used = [name for old in trades_list for name in old.get("mistakes", [])]
@@ -245,7 +267,7 @@ def show_trade_form(trade, errors, trades_list, editing):
     ticked = [name.lower() for name in trade.get("mistakes", [])]
     return render_template(
         "trade_form.html", trade=trade, errors=errors, editing=editing,
-        choices=choices, ticked=ticked,
+        choices=choices, ticked=ticked, screenshots=screenshots,
         strategies=[row["name"] for row in breakdown(trades_list, "strategy")],
     )
 
@@ -258,10 +280,15 @@ def add_trade():
 
     if request.method == "POST":
         trade, errors = read_trade_form()
+        pictures, picture_errors = read_screenshots()
+        errors += picture_errors
         if not errors:
+            trade["screenshots"] = [save_screenshot(data) for data in pictures]
             trades_list.append({"id": new_id(), **trade})
             save_trades(trades_list)
             return redirect(url_for("trade_log"))
+        if pictures:
+            errors.append("Add your screenshots again before you save.")
     return show_trade_form(trade, errors, trades_list, editing=None)
 
 
@@ -275,11 +302,52 @@ def edit_trade(trade_id):
 
     if request.method == "POST":
         trade, errors = read_trade_form()
+        pictures, picture_errors = read_screenshots()
+        errors += picture_errors
         if not errors:
+            removed = [name for name in saved_trade.get("screenshots", [])
+                       if name in request.form.getlist("remove_screenshots")]
+            kept = [name for name in saved_trade.get("screenshots", []) if name not in removed]
             saved_trade.update(trade)
+            saved_trade["screenshots"] = kept + [save_screenshot(data) for data in pictures]
             save_trades(trades_list)
+            delete_screenshots(removed)
             return redirect(url_for("trade_log"))
-    return show_trade_form(trade, errors, trades_list, editing=trade_id)
+        if pictures:
+            errors.append("Add your screenshots again before you save.")
+    return show_trade_form(trade, errors, trades_list, editing=trade_id,
+                           screenshots=saved_trade.get("screenshots", []))
+
+
+@app.route("/trade/<trade_id>/screenshots", methods=["POST"])
+def change_screenshots(trade_id):  # "Add chart", "Replace" and "Remove" in the list of trades
+    trades_list = load_trades()
+    trade = find_trade(trades_list, trade_id)
+    if trade is None:
+        abort(404)
+    pictures, errors = read_screenshots()
+    if errors:
+        return render_template("problem.html", errors=errors), 400
+
+    names = trade.get("screenshots", [])
+    old = request.form.get("remove")
+    if pictures:  # An old picture is only replaced when there is a new one to take its place
+        old = request.form.get("replace")
+    place = names.index(old) if old in names else len(names)
+    trade["screenshots"] = names[:place] + [save_screenshot(data) for data in pictures] + names[place + 1:]
+    if trade["screenshots"] != names:
+        save_trades(trades_list)
+        delete_screenshots([name for name in names if name not in trade["screenshots"]])
+    return go_back()
+
+
+@app.route("/screenshots/<name>")
+def screenshot(name):
+    if not SCREENSHOT_NAME.fullmatch(name):
+        abort(404)
+    picture = send_from_directory(SCREENSHOTS_FOLDER, name, max_age=31536000)
+    picture.headers["X-Content-Type-Options"] = "nosniff"
+    return picture
 
 
 @app.route("/trade/<trade_id>/delete", methods=["POST"])
@@ -290,12 +358,8 @@ def delete_trade(trade_id):
         abort(404)
     trades_list.remove(trade)
     save_trades(trades_list)
-
-    # Go back to the page you were on, but only ever to a page of this journal
-    back = request.form.get("back", "")
-    if back.startswith(("/trades", "/day/")):
-        return redirect(back)
-    return redirect(url_for("trade_log"))
+    delete_screenshots(trade.get("screenshots", []))
+    return go_back()
 
 
 @app.route("/clear", methods=["POST"])
@@ -328,6 +392,8 @@ def show_import_start(error=None, code=200):
 
 @app.errorhandler(413)
 def file_too_big(error):
+    if not request.path.startswith("/import"):
+        return render_template("problem.html", errors=["Those pictures are too big together. Add fewer at a time."]), 413
     return show_import_start("That's more than 10 MB. Choose fewer files, or export a shorter time.", 413)
 
 
@@ -409,6 +475,7 @@ def undo_import(import_id):  # Removes every trade that came from one import
     if len(kept) == len(trades_list):
         abort(404)
     save_trades(kept)
+    delete_screenshots(sorted(set(screenshot_names(trades_list)) - set(screenshot_names(kept))))
     return redirect(url_for("import_page"))
 
 

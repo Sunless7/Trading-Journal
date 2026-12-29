@@ -4,6 +4,7 @@ A free trading journal that runs on your own computer. Built with Python and Fla
 
 - **Dashboard**: P&L line, daily results and key stats by week, month, year or in total
 - **Trades**: log side, size, prices, risk, mistakes and notes, then search and edit them
+- **Chart screenshots**: crop your screen with PrtSc, paste it into a trade with Ctrl+V, and see it in your trade list
 - **Import**: load closed trades from TradingView's exports (one tab or all of them) or another broker's CSV file
 - **Calendar**: every day's result, weekly totals, and a page per day with your own note
 - **Reports**: compare strategies, symbols, weekdays, time of day, long and short, and mistakes
@@ -17,8 +18,9 @@ A free trading journal that runs on your own computer. Built with Python and Fla
 4. Start it with `py app.py` (Mac/Linux: `python3 app.py`).
 5. Open http://127.0.0.1:5000
 
-Name your journal on the **Settings** page. Your trades are saved in `trades.json` and your daily notes in
-`notes.json`, both on your own computer. Copy those two files somewhere safe to back up your journal.
+Name your journal on the **Settings** page. Your trades are saved in `trades.json`, your daily notes in `notes.json`
+and your chart pictures in the `screenshots` folder, all on your own computer. Copy those three somewhere safe to
+back up your journal.
 
 There is also a terminal version: `py trading_journal.py`.
 

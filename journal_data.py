@@ -3,6 +3,7 @@
 import calendar
 import json
 import os
+import re
 import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ TRADES_FILE = FOLDER / "trades.json"
 SETTINGS_FILE = FOLDER / "settings.json"
 NOTES_FILE = FOLDER / "notes.json"
 DELETED_FILE = FOLDER / "deleted.json"  # What you last cleared, so you can put it back
+SCREENSHOTS_FOLDER = FOLDER / "screenshots"
 DEFAULT_NAME = "Journal"
 
 
@@ -85,6 +87,44 @@ def save_note(day, text):  # Saving an empty note removes it
     write_json(NOTES_FILE, notes)
 
 
+# ---------- Chart screenshots ----------
+# The pictures are files in the screenshots folder. Each trade keeps a list of its file names.
+
+SCREENSHOT_NAME = re.compile(r"[0-9a-f]{32}\.(png|jpg|webp|gif)")
+
+
+def picture_type(data):  # Looks at the first bytes, because a file name can say anything. None if not a picture
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "gif"
+    return None
+
+
+def save_screenshot(data):  # Saves one picture under a new name and returns that name
+    SCREENSHOTS_FOLDER.mkdir(exist_ok=True)
+    name = f"{new_id()}.{picture_type(data)}"
+    (SCREENSHOTS_FOLDER / name).write_bytes(data)
+    return name
+
+
+def screenshot_names(trades_list):
+    return [name for trade in trades_list for name in trade.get("screenshots", [])]
+
+
+def delete_screenshots(names):  # Deletes picture files, except any that a trade still uses
+    if not names:
+        return
+    used = set(screenshot_names(load_trades()) + screenshot_names((load_deleted() or {"trades": []})["trades"]))
+    for name in names:
+        if name not in used and SCREENSHOT_NAME.fullmatch(name):
+            (SCREENSHOTS_FOLDER / name).unlink(missing_ok=True)
+
+
 # ---------- Clearing the journal ----------
 
 def clear_journal(everything=False):  # Deletes all trades. With everything=True also the notes and the name
@@ -98,8 +138,11 @@ def clear_journal(everything=False):  # Deletes all trades. With everything=True
     if not trades_list and not copy.get("notes") and "name" not in copy:
         return  # Nothing to clear, so keep the copy from last time
 
+    older = load_deleted()
     write_json(DELETED_FILE, copy)  # Save the copy first, and only then delete
     save_trades([])
+    if older:  # The copy from the time before is gone now, so its screenshots can go too
+        delete_screenshots(screenshot_names(older["trades"]))
     if everything:
         write_json(NOTES_FILE, {})
         save_name("")
@@ -130,8 +173,11 @@ def restore_deleted():  # Puts the copy back, next to anything you added since
     forget_deleted()
 
 
-def forget_deleted():  # Deletes the copy for good
+def forget_deleted():  # Deletes the copy for good, with the screenshots only it was using
+    copy = load_deleted()
     DELETED_FILE.unlink(missing_ok=True)
+    if copy:
+        delete_screenshots(screenshot_names(copy["trades"]))
 
 
 # ---------- Dates and periods ----------

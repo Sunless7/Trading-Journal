@@ -148,6 +148,35 @@ legend { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
 
 .title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0 20px; }
 
+/* Chart screenshots */
+.shots { display: flex; align-items: center; gap: 8px; }
+.shots small { color: var(--muted); }
+.shot { display: block; flex-shrink: 0; border-radius: 4px; overflow: hidden; }
+.shot img { display: block; width: 64px; height: 36px; object-fit: cover; background: var(--bg); }
+.shot:hover img { opacity: 0.8; }
+.add-shot { background: none; border: 1px solid #5d7589; border-radius: 6px; padding: 3px 10px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.add-shot:hover { background: var(--raised); }
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop { position: relative; border: 2px dashed #5d7589; border-radius: 8px; padding: 22px; text-align: center; }
+.drop strong { color: var(--text); font-size: 16px; }
+.drop:hover, .drop:focus-within, .drop.over { border-color: var(--accent); }
+.gallery { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.gallery img { display: block; width: 176px; height: 99px; object-fit: cover; border-radius: 6px; background: var(--bg); }
+.gallery .check { margin-top: 6px; }
+.new-shots:empty { display: none; }
+.new-shots button { margin-top: 6px; }
+.viewer { margin: auto; max-width: 96vw; max-height: 96vh; border: 0; border-radius: 10px; padding: 14px; background: var(--panel); color: var(--text); }
+.viewer::backdrop { background: rgba(8, 14, 20, 0.85); }
+.viewer img { display: block; max-width: calc(96vw - 28px); max-height: calc(96vh - 90px); border-radius: 6px; }
+.viewer div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.viewer p { flex: 1 1 200px; }
+.paste-window { width: min(600px, 94vw); padding: 22px; }
+.paste-window .gallery img { width: 160px; height: 90px; max-width: none; max-height: none; }
+.paste-window .gallery div { display: block; margin-top: 0; }
+.paste-window .gallery { margin-top: 0; }
+.paste-window [role=status]:empty, .paste-window .new-shots:empty { display: none; }
+.button:disabled { opacity: 0.45; cursor: default; }
+
 /* Import */
 .steps { padding-left: 20px; margin-bottom: 18px; }
 .steps li { margin-bottom: 4px; }
