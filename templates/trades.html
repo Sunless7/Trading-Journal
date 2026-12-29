@@ -1,9 +1,18 @@
 {% extends "base.html" %}
-{% from "parts.html" import trade_table %}
+{% from "parts.html" import restore_box, trade_table %}
 {% block title %}Trades{% endblock %}
 {% block content %}
-<div class="title"><h1>Trades</h1><a href="{{ url_for('import_page') }}">Import from TradingView or a broker</a></div>
-{% if any_trades %}
+<div class="title">
+<h1>Trades</h1>
+{% if all_count %}
+<form method="post" action="{{ url_for('clear') }}"
+      onsubmit="return confirm('Delete all {{ all_count }} trades in your journal?{{ ' This includes trades your search is hiding.' if search }} You can put them back afterwards.')">
+  <button class="delete">Delete all trades</button>
+</form>
+{% endif %}
+</div>
+{{ restore_box(deleted, "trades") }}
+{% if all_count %}
 <form class="periods" role="search">
   <div class="search">
     <input name="search" type="search" value="{{ search }}" aria-label="Search trades" placeholder="Symbol, strategy, mistake or note">
@@ -15,8 +24,8 @@
 {% endif %}
 
 <section class="panel">
-  {% if trades %}{{ trade_table(trades) }}
-  {% elif any_trades %}<p class="empty">No trades match “{{ search }}”.</p>
+  {% if trades %}{{ trade_table(trades, url_for("trade_log", search=search or none)) }}
+  {% elif all_count %}<p class="empty">No trades match “{{ search }}”.</p>
   {% else %}<p class="empty">No trades yet. <a href="{{ url_for('add_trade') }}">Add your first trade</a> or <a href="{{ url_for('import_page') }}">import a file</a>.</p>{% endif %}
 </section>
 {% endblock %}

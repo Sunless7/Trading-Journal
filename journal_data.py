@@ -12,6 +12,7 @@ FOLDER = Path(__file__).parent
 TRADES_FILE = FOLDER / "trades.json"
 SETTINGS_FILE = FOLDER / "settings.json"
 NOTES_FILE = FOLDER / "notes.json"
+DELETED_FILE = FOLDER / "deleted.json"  # What you last cleared, so you can put it back
 DEFAULT_NAME = "Journal"
 
 
@@ -82,6 +83,55 @@ def save_note(day, text):  # Saving an empty note removes it
     else:
         notes.pop(day.isoformat(), None)
     write_json(NOTES_FILE, notes)
+
+
+# ---------- Clearing the journal ----------
+
+def clear_journal(everything=False):  # Deletes all trades. With everything=True also the notes and the name
+    trades_list, notes = load_trades(), load_notes()
+    name = load_name()
+    copy = {"when": datetime.now().isoformat(sep=" ", timespec="minutes"), "trades": trades_list}
+    if everything:
+        copy["notes"] = notes
+        if name != DEFAULT_NAME:
+            copy["name"] = name
+    if not trades_list and not copy.get("notes") and "name" not in copy:
+        return  # Nothing to clear, so keep the copy from last time
+
+    write_json(DELETED_FILE, copy)  # Save the copy first, and only then delete
+    save_trades([])
+    if everything:
+        write_json(NOTES_FILE, {})
+        save_name("")
+
+
+def load_deleted():  # The copy of what you last cleared, or None
+    try:
+        with open(DELETED_FILE, "r", encoding="utf-8") as file:
+            return json.load(file)
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def restore_deleted():  # Puts the copy back, next to anything you added since
+    copy = load_deleted()
+    if copy is None:
+        return
+    trades_list = load_trades()
+    ids = {trade["id"] for trade in trades_list}
+    keys = {trade["import_key"] for trade in trades_list if trade.get("import_key")}
+    # Skip trades you have imported again in the meantime
+    back = [trade for trade in copy["trades"] if trade["id"] not in ids and trade.get("import_key") not in keys]
+    save_trades(back + trades_list)
+    if copy.get("notes"):
+        write_json(NOTES_FILE, {**copy["notes"], **load_notes()})  # A newer note on the same day wins
+    if "name" in copy and load_name() == DEFAULT_NAME:
+        save_name(copy["name"])
+    forget_deleted()
+
+
+def forget_deleted():  # Deletes the copy for good
+    DELETED_FILE.unlink(missing_ok=True)
 
 
 # ---------- Dates and periods ----------

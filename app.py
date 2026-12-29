@@ -5,17 +5,19 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from importer import (KNOWN_NAMES, FileProblem, build_trades, decode_file, guess_columns, past_imports,
-                      read_table, split_known)
-from journal_data import (build_calendar, build_chart, find_trade, get_period, load_name, load_notes,
-                          load_trades, new_id, newest_first, parse_date, save_name, save_note,
-                          save_trades, search_trades, trades_between)
+from importer import (BIGGEST, KNOWN_NAMES, FileProblem, build_trades, guess_columns, import_kind, past_imports,
+                      read_files, split_known)
+from journal_data import (build_calendar, build_chart, clear_journal, find_trade, forget_deleted, get_period,
+                          load_deleted, load_name, load_notes, load_trades, new_id, newest_first, parse_date,
+                          restore_deleted, save_name, save_note, save_trades, search_trades, trades_between)
 from stats import GROUPINGS, breakdown, get_stats, r_multiple
 
 app = Flask(__name__)
 
-# The biggest file you can import: 10 MB, which is far more than years of trades
-app.config["MAX_CONTENT_LENGTH"] = app.config["MAX_FORM_MEMORY_SIZE"] = 10 * 1024 * 1024
+# Files can be 10 MB together, which is far more than years of trades. The preview page
+# sends back a bit more than that, so the limit for a whole page is higher
+app.config["MAX_CONTENT_LENGTH"] = 4 * BIGGEST
+app.config["MAX_FORM_MEMORY_SIZE"] = app.config["MAX_CONTENT_LENGTH"]
 
 # Shown on the trade form, together with any others you have used before
 COMMON_MISTAKES = ["Chased entry", "No stop loss", "Moved stop loss", "Too much size",
@@ -167,7 +169,7 @@ def trade_log():
     everything = load_trades()
     found = search_trades(everything, search)
     return render_template("trades.html", trades=newest_first(found), search=search,
-                           stats=get_stats(found), any_trades=bool(everything))
+                           stats=get_stats(found), all_count=len(everything), deleted=load_deleted())
 
 
 def read_trade_form():  # Checks what was typed. Returns the trade and a list of problems
@@ -288,7 +290,28 @@ def delete_trade(trade_id):
         abort(404)
     trades_list.remove(trade)
     save_trades(trades_list)
+
+    # Go back to the page you were on, but only ever to a page of this journal
+    back = request.form.get("back", "")
+    if back.startswith(("/trades", "/day/")):
+        return redirect(back)
     return redirect(url_for("trade_log"))
+
+
+@app.route("/clear", methods=["POST"])
+def clear():  # "Delete all trades" on the Trades page and "Reset journal" in Settings
+    everything = request.form.get("what") == "everything"
+    clear_journal(everything)
+    return redirect(url_for("settings" if everything else "trade_log"))
+
+
+@app.route("/restore", methods=["POST"])
+def restore():
+    if request.form.get("action") == "forget":
+        forget_deleted()
+    else:
+        restore_deleted()
+    return redirect(url_for("settings" if request.form.get("back") == "settings" else "trade_log"))
 
 
 # ---------- Importing from a broker ----------
@@ -305,25 +328,31 @@ def show_import_start(error=None, code=200):
 
 @app.errorhandler(413)
 def file_too_big(error):
-    return show_import_start("That file is bigger than 10 MB. Export a shorter time and try again.", 413)
+    return show_import_start("That's more than 10 MB. Choose fewer files, or export a shorter time.", 413)
 
 
 @app.route("/import", methods=["GET", "POST"])
-def import_page():  # First you pick a file, then you check the preview, then the trades are saved
+def import_page():  # First you pick your files, then you check the preview, then the trades are saved
     if request.method == "GET":
         return show_import_start()
 
-    # The first time the file is uploaded. After that the preview page sends its text back
-    first_time = "text" not in request.form
+    # The first time the files are uploaded. After that the preview page sends back what was read
+    first_time = "table" not in request.form
     try:
         if first_time:
-            upload = request.files.get("file")
-            if not upload or not upload.filename:
+            uploads = [(file.filename, file.read()) for file in request.files.getlist("file") if file.filename]
+            if not uploads:
                 raise FileProblem("Choose a CSV file first.")
-            text, file_name = decode_file(upload.read()), upload.filename[:80]
+            if sum(len(data) for _, data in uploads) > BIGGEST:
+                raise FileProblem("That's more than 10 MB. Choose fewer files, or export a shorter time.")
+            headers, rows, kind, notes, files = read_files(uploads)
+            table = json.dumps([headers, rows, kind, notes, files])
         else:
-            text, file_name = request.form["text"], request.form.get("file_name", "")[:80]
-        headers, rows, kind = read_table(text)
+            table = request.form["table"]
+            try:
+                headers, rows, kind, notes, files = json.loads(table)
+            except ValueError:
+                raise FileProblem("The preview got lost on the way. Choose your files again.")
     except FileProblem as problem:
         return show_import_start(str(problem))
 
@@ -344,23 +373,29 @@ def import_page():  # First you pick a file, then you check the preview, then th
     missing = [COLUMN_LABELS[field] for field in ("symbol", "pnl", "date")
                if columns[field] is None and not (field == "symbol" and symbol)]
     trades_list = load_trades()
-    result, fresh, known = None, [], []
+    result, fresh, known, overlap = None, [], [], []
     if not missing:
         result = build_trades(headers, rows, columns, order or None, strategy, symbol, skip_zero)
-        fresh, known = split_known(result["trades"], trades_list)
+        fresh, known = split_known(result["trades"], trades_list, kind)
+        # Another kind of file may split trades up differently, so point out days that already have imports
+        days = {trade["date"] for trade in fresh}
+        overlap = sorted({trade["date"] for trade in trades_list
+                          if trade.get("import") and import_kind(trade) != kind and trade["date"] in days})
 
     # Only save exactly what the preview showed. If you changed something, show the preview again
     checked = json.dumps([columns, order, strategy, symbol, skip_zero])
     wants_import = request.form.get("action") == "import"
     if wants_import and fresh and request.form.get("checked") == checked:
-        info = {"id": new_id(), "file": file_name, "when": datetime.now().isoformat(sep=" ", timespec="seconds")}
+        used = [file["name"] for file in files if file["used"]]
+        file_name = used[0] + (f" and {len(used) - 1} more" if len(used) > 1 else "")
+        info = {"id": new_id(), "file": file_name, "kind": kind, "when": datetime.now().isoformat(sep=" ", timespec="seconds")}
         for trade in fresh:
             trade["import"] = info
         save_trades(trades_list + fresh)
         return redirect(url_for("import_page", done=info["id"]))
 
     return render_template(
-        "import_preview.html", text=text, file_name=file_name, kind=kind, headers=headers, columns=columns,
+        "import_preview.html", table=table, files=files, notes=notes, overlap=overlap, kind=kind, headers=headers, columns=columns,
         labels=COLUMN_LABELS, order=order, strategy=strategy, symbol=symbol, skip_zero=skip_zero,
         missing=missing, result=result, fresh=newest_first(fresh), known=known,
         total=sum(trade["pnl"] for trade in fresh), checked=checked, changed=wants_import,
@@ -382,7 +417,8 @@ def settings():
     if request.method == "POST":
         save_name(request.form.get("name", ""))
         return redirect(url_for("dashboard"))
-    return render_template("settings.html")
+    return render_template("settings.html", trade_count=len(load_trades()), note_count=len(load_notes()),
+                           deleted=load_deleted())
 
 
 if __name__ == "__main__":

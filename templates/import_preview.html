@@ -3,10 +3,8 @@
 {% block content %}
 <h1>Check your import</h1>
 <form method="post" enctype="multipart/form-data">
-  <input type="hidden" name="file_name" value="{{ file_name }}">
   <input type="hidden" name="checked" value="{{ checked }}">
-  <textarea name="text" hidden>
-{{ text }}</textarea>
+  <textarea name="table" hidden>{{ table }}</textarea>
 
   {% if missing %}
   <div class="errors" role="alert"><p>Choose the column for: {{ missing | join(", ") }}. Then update the preview.</p></div>
@@ -16,13 +14,17 @@
 
   {% if result %}
   <section class="panel">
-    <p class="hint">{{ kind }}: {{ file_name }}</p>
+    <h2>{{ kind }}</h2>
     <div class="counts">
       <div><span>New trades</span><strong>{{ fresh | length }}</strong></div>
       <div><span>P&amp;L of new trades</span><strong class="{{ total | tone }}">{{ total | money }}</strong></div>
       <div><span>Already in your journal</span><strong>{{ known | length }}</strong></div>
       <div><span>Rows left out</span><strong>{{ result.skipped | length }}</strong></div>
     </div>
+    {% for note in notes %}<p class="hint warning">{{ note }}</p>{% endfor %}
+    {% if overlap %}
+    <p class="hint warning">You already imported trades from another kind of file on {{ overlap[:3] | join(", ") }}{% if overlap | length > 3 %} and {{ overlap | length - 3 }} more days{% endif %}. Trades that match are skipped, but check that the ones below aren't there already.</p>
+    {% endif %}
     {% if result.undecided and not order %}
     <p class="hint warning">Dates like 03/04/2026 can mean two things. They're read as month first here. If that's wrong, change Date order below.</p>
     {% endif %}
@@ -34,6 +36,15 @@
       {% else %}<p>There's nothing new to import.</p>{% endif %}
       <a href="{{ url_for('import_page') }}">Choose another file</a>
     </div>
+  </section>
+  {% endif %}
+
+  {% if files | length > 1 %}
+  <section class="panel">
+    <h2>Your files</h2>
+    <div class="scroll"><table>
+      {% for file in files %}<tr><td>{{ file.name }}</td><td class="{{ 'empty' if not file.used }}">{{ file.result }}</td></tr>{% endfor %}
+    </table></div>
   </section>
   {% endif %}
 

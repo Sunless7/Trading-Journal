@@ -4,6 +4,7 @@ import csv
 import io
 import math
 import re
+import zipfile
 from datetime import datetime
 
 from journal_data import new_id
@@ -36,11 +37,104 @@ KNOWN_NAMES = {
 NUMBER_FIELDS = ["pnl", "size", "entry", "exit", "fees", "commission", "swap"]
 
 
+# TradingView files that can't hold finished trades, and what to say about them
+NO_RESULTS = {
+    "positions": "Open positions have no result yet. They show up here once you close them.",
+    "orders": "These orders are still waiting, so there is no result yet.",
+    "activity-log": "The activity log has no profit or loss in it.",
+}
+# When several files show the same trades, the first of these is used
+BEST_FIRST = ["TradingView Balance history", "TradingView Trade history", "TradingView Strategy Tester",
+              "CSV file", "TradingView Order history"]
+BIGGEST = 10 * 1024 * 1024  # 10 MB
+
+
 class FileProblem(Exception):  # Something is wrong with the file, explained in plain words
     pass
 
 
 # ---------- Opening the file ----------
+
+def unpack(uploads):  # Takes (name, data) pairs and opens any zip files among them
+    files = []
+    for name, data in uploads:
+        if not data.startswith(b"PK"):
+            files.append((name, data))
+            continue
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as folder:
+                inside = [item for item in folder.infolist() if not item.is_dir()]
+                if any(item.filename.startswith("xl/") for item in inside):
+                    files.append((name, data))  # An Excel file. decode_file explains what to do
+                    continue
+                inside = [item for item in inside if item.filename.lower().endswith((".csv", ".txt", ".tsv"))]
+                if len(inside) > 50 or sum(item.file_size for item in inside) > BIGGEST:
+                    raise FileProblem(f"{name} is too big. Import fewer files at a time.")
+                if not inside:
+                    raise FileProblem(f"There are no CSV files in {name}.")
+                for item in inside:
+                    files.append((item.filename.split("/")[-1], folder.read(item)))
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError):
+            raise FileProblem(f"{name} can't be opened. Unzip it yourself and choose the CSV files in it.")
+    return files
+
+
+def tradingview_tab(name):  # "paper-trading-order-history-2026....csv" -> "order-history"
+    match = re.search(r"(positions|order-history|orders|balance-history|activity-log|trade-history)", name.lower())
+    return match[1] if match and "trading" in name.lower() else None
+
+
+def read_files(uploads):
+    # Reads everything you picked, uses the best file, and says what happened with each of them.
+    # Returns the column names, the rows, the kind of file, notes, and a list of {name, result}
+    tables, results = [], []
+    for name, data in unpack(uploads):
+        result = {"name": name[:100], "result": "", "used": False}
+        results.append(result)
+        tab = tradingview_tab(name)
+        if tab in NO_RESULTS:
+            result["result"] = NO_RESULTS[tab]
+            if not data.strip():
+                result["result"] = f"Empty, because there was nothing in {tab.replace('-', ' ').capitalize()}."
+            continue
+        if tab and not data.strip():
+            result["result"] = f"Empty, because there was nothing in {tab.replace('-', ' ').capitalize()}."
+            continue
+        try:
+            headers, rows, kind, notes = read_table(decode_file(data))
+            tables.append({"headers": headers, "rows": rows, "kind": kind, "notes": notes, "result": result})
+        except FileProblem as problem:
+            result["result"] = str(problem)
+
+    if not tables:
+        if len(results) == 1:
+            raise FileProblem(results[0]["result"])
+        raise FileProblem("None of those files has finished trades in it. "
+                          + " ".join(f"{item['name']}: {item['result']}" for item in results))
+
+    best = min(tables, key=lambda table: BEST_FIRST.index(table["kind"]))
+    same = [table for table in tables if table["kind"] == best["kind"] and table["headers"] == best["headers"]]
+    for table in tables:
+        if table in same:
+            table["result"].update(result="Used for your trades.", used=True)
+        elif best["kind"].startswith("TradingView") and table["kind"].startswith("TradingView"):
+            table["result"]["result"] = f"Not needed. {best['kind'].replace('TradingView ', '')} already has these trades."
+        else:
+            table["result"]["result"] = "Not used. Its columns are different, so import it by itself."
+
+    # Two exports of the same kind can overlap, so a row that is in both is only used once
+    rows, counts = [], {}
+    for table in same:
+        here = {}
+        for line, row in table["rows"]:
+            here[tuple(row)] = here.get(tuple(row), 0) + 1
+            if here[tuple(row)] > counts.get(tuple(row), 0):
+                rows.append((line, row))
+        for row, count in here.items():
+            counts[row] = max(count, counts.get(row, 0))
+    notes = list(dict.fromkeys(note for table in same for note in table["notes"]))
+    return best["headers"], rows, best["kind"], notes, results
+
 
 def decode_file(data):  # Turns the uploaded file into text
     if not data.strip():
@@ -62,12 +156,14 @@ def decode_file(data):  # Turns the uploaded file into text
 
 
 def simple(name):  # "Realized P&L (USD)" -> "realizedpl", so names are easy to compare
+    if "%" in name:  # "P&L %" is not the same thing as "P&L"
+        name += " percent"
     name = re.sub(r"\(.*?\)", "", name.lower())
     name = re.sub(r"[^a-z0-9]", "", name)
     return re.sub(r"(?<=.)(usdt|usd|eur|gbp)$", "", name)
 
 
-def read_table(text):  # Returns the column names, the rows below them, and what kind of file it is
+def read_table(text):  # Returns the column names, the rows below them, the kind of file, and any notes
     best = None
     for delimiter in (",", ";", "\t"):
         try:
@@ -95,13 +191,16 @@ def read_table(text):  # Returns the column names, the rows below them, and what
     names = [simple(header) for header in headers]
     if "balancebefore" in names and "action" in names:
         return read_tradingview_balance(names, body)
-    if "fillprice" in names and "status" in names and guess_columns(headers)["pnl"] is None:
-        raise FileProblem("That's TradingView's Order history, which has no profit or loss in it. "
-                          "Export Balance history instead and import that file.")
-    if names[0].startswith("trade") and "type" in names and any(
-            row[names.index("type")].lower().startswith("exit ") for _, row in body):
-        return read_tradingview_strategy(headers, names, body)
-    return (*add_buy_sell_columns(headers, body), "CSV file")
+    if "type" in names and any(re.match(r"exit\b", row[names.index("type")], re.IGNORECASE) for _, row in body):
+        return read_entries_and_exits(headers, names, body)
+    if guess_columns(headers)["pnl"] is None:
+        if find_column(names, "unrealizedpnl", "unrealizedpl") is not None:
+            raise FileProblem(NO_RESULTS["positions"])
+        if "status" in names and find_column(names, "fillprice", "avgfillprice") is not None:
+            return read_order_history(names, body)
+        if len(names) <= 3 and find_column(names, "text", "message") is not None:
+            raise FileProblem(NO_RESULTS["activity-log"])
+    return (*add_buy_sell_columns(headers, body), "CSV file", [])
 
 
 # ---------- TradingView ----------
@@ -167,18 +266,150 @@ def read_tradingview_balance(names, rows):
         if cost:
             table.append((line, ["", f"Commission for {symbol}, which has no closed trade in this file",
                                  "", "", "", "", "", ""]))
-    return headers, table, "TradingView balance history"
+    return headers, table, "TradingView Balance history", []
 
 
-def read_tradingview_strategy(headers, names, rows):
-    # The Strategy Tester uses two rows per trade: one for the entry and one for the exit with the result
+def find_column(names, *wanted):  # The place of the first of these names that is in the file, or None
+    return next((names.index(name) for name in wanted if name in names), None)
+
+
+def read_entries_and_exits(headers, names, rows):
+    # Trade history and the Strategy Tester use two rows per trade: one for the entry and one for the exit
     type_at = names.index("type")
-    price_at = names.index("price") if "price" in names else None
-    entry_prices = {row[0]: row[price_at] for _, row in rows
-                    if price_at is not None and row[type_at].lower().startswith("entry")}
-    table = [(line, row + [entry_prices.get(row[0], ""), row[price_at] if price_at is not None else ""])
-             for line, row in rows if row[type_at].lower().startswith("exit")]
-    return headers + ["Entry price", "Exit price"], table, "TradingView strategy test"
+    price_at = find_column(names, "price", "fillprice", "avgprice")
+    symbol_at = find_column(names, "symbol")
+    numbered = names[0] in ("trade", "tradenumber", "tradeno")
+
+    def is_exit(row):
+        return row[type_at].lower().startswith("exit")
+
+    # Find the two rows that belong together: by trade number, or else because they are next to each other
+    pairs, waiting = [], {}
+    for line, row in rows:
+        if not row[type_at].lower().startswith(("exit", "entry")):
+            continue
+        group = row[0] if numbered else "next"
+        partner = waiting.pop(group, None)
+        if partner and is_exit(partner[1]) != is_exit(row) and (
+                symbol_at is None or not row[symbol_at] or not partner[1][symbol_at]
+                or row[symbol_at] == partner[1][symbol_at]):
+            pairs.append(((line, row), partner) if is_exit(row) else (partner, (line, row)))
+        else:
+            if partner:
+                pairs.append((partner, None) if is_exit(partner[1]) else (None, partner))
+            waiting[group] = (line, row)
+    for left in waiting.values():
+        pairs.append((left, None) if is_exit(left[1]) else (None, left))
+
+    dates = [i for i, name in enumerate(names) if "date" in name or "time" in name]
+    table, still_open = [], 0
+    for leaving, entering in pairs:
+        if leaving is None:
+            still_open += 1
+            continue
+        line, row = leaving
+        other = entering[1] if entering else [""] * len(row)
+        # Some cells are only filled in on one of the two rows
+        cells = [cell or (other[i] if i not in dates and i != price_at else "") for i, cell in enumerate(row)]
+        table.append((line, cells + [other[price_at] if price_at is not None else "",
+                                     row[price_at] if price_at is not None else ""]))
+    if not table:
+        raise FileProblem("No closed trades found in that file.")
+    notes = [f"{still_open} trade{'s are' if still_open != 1 else ' is'} still open, so not imported yet."] if still_open else []
+    return (headers + ["Entry price", "Exit price"], table,
+            "TradingView Strategy Tester" if symbol_at is None else "TradingView Trade history", notes)
+
+
+# What a move of 1 point is worth for one futures contract, in dollars
+POINT_VALUES = {
+    "ES": 50, "MES": 5, "NQ": 20, "MNQ": 2, "YM": 5, "MYM": 0.5, "RTY": 50, "M2K": 5,
+    "CL": 1000, "MCL": 100, "QM": 500, "NG": 10000, "GC": 100, "MGC": 10, "SI": 5000, "SIL": 1000,
+    "HG": 25000, "MHG": 2500, "6E": 125000, "6B": 62500, "6J": 12500000, "6A": 100000, "6C": 100000,
+    "6S": 125000, "ZB": 1000, "ZN": 1000, "ZF": 1000, "ZT": 2000, "ZC": 50, "ZS": 50, "ZW": 50,
+    "BTC": 5, "MBT": 0.1, "ETH": 50, "MET": 0.1,
+}
+FUTURES_EXCHANGES = {"CME", "CME_MINI", "CBOT", "CBOT_MINI", "NYMEX", "NYMEX_MINI", "COMEX", "COMEX_MINI",
+                     "EUREX", "ICEUS", "ICEEUR"}
+CURRENCIES = {"USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SEK", "NOK", "DKK", "SGD", "HKD",
+              "MXN", "ZAR", "TRY", "PLN", "CZK", "HUF", "CNH"}
+
+
+def dollars_per_point(symbol, price):  # None when it can't be known from the symbol
+    exchange, _, name = symbol.upper().rpartition(":")
+    if exchange in FUTURES_EXCHANGES or name.endswith("!"):
+        root = re.sub(r"(\d!|[FGHJKMNQUVXZ]\d{1,4})$", "", name)
+        return POINT_VALUES.get(root)
+    if len(name) == 6 and name[:3] in CURRENCIES and name[3:] in CURRENCIES:
+        if name.endswith("USD"):
+            return 1
+        return 1 / price if name.startswith("USD") else None
+    return 1
+
+
+def read_order_history(names, rows):
+    # Order history only lists what was bought and sold, so the trades have to be worked out:
+    # keep track of the position in each symbol, and every order that makes it smaller closes a trade
+    places = {
+        "symbol": find_column(names, "symbol"), "side": find_column(names, "side"),
+        "size": find_column(names, "qty", "quantity", "size"),
+        "price": find_column(names, "fillprice", "avgfillprice"),
+        "when": find_column(names, "closingtime", "filltime", "dateandtime", "time", "placingtime"),
+    }
+    if None in places.values():
+        raise FileProblem("Some columns are missing from that Order history. It needs Symbol, Side, Qty, "
+                          "Fill price and Closing time. Balance history or Trade history also works.")
+    status_at, cost_at, id_at = names.index("status"), find_column(names, "commission"), find_column(names, "orderid")
+    number_places = [places["size"], places["price"]] + ([cost_at] if cost_at is not None else [])
+    decimal_comma = uses_decimal_comma([row[i] for _, row in rows for i in number_places])
+    date_order = find_date_order([row[places["when"]] for _, row in rows])[0]
+
+    fills = []
+    for line, row in rows:
+        if row[status_at].lower() != "filled":
+            continue
+        size, price = (read_number(row[places[name]], decimal_comma) for name in ("size", "price"))
+        when, side = read_date(row[places["when"]], date_order), read_side(row[places["side"]])
+        if size and price is not None and when and side:
+            cost = abs(read_number(row[cost_at], decimal_comma) or 0) if cost_at is not None else 0
+            order_id = int(row[id_at]) if id_at is not None and row[id_at].isdecimal() else 0
+            fills.append((when, order_id, line, row, abs(size) * (1 if side == "Long" else -1), price, cost))
+    # Oldest first. TradingView puts the newest at the top, so with equal times the lower line came first
+    newest_on_top = bool(fills) and fills[0][0] > fills[-1][0]
+    fills.sort(key=lambda fill: (fill[0], fill[1], -fill[2] if newest_on_top else fill[2]))
+
+    positions, table, unknown = {}, [], set()
+    for when, _, line, row, amount, price, cost in fills:
+        symbol = row[places["symbol"]]
+        held, average, costs = positions.get(symbol, (0, 0, 0))
+        closing = min(abs(held), abs(amount)) if held * amount < 0 else 0
+        opening = abs(amount) - closing
+        if closing:
+            share = closing / abs(held)  # Closing half the position takes half of what it cost to get in
+            paid = costs * share + cost * closing / abs(amount)
+            value = dollars_per_point(symbol, price)
+            if value is None:
+                unknown.add(symbol.split(":")[-1])
+            direction = 1 if held > 0 else -1
+            pnl = "" if value is None else f"{(price - average) * direction * closing * value:.8f}"
+            table.append((line, [symbol, "Long" if held > 0 else "Short", f"{closing:.10g}", f"{average:.10g}",
+                                 f"{price:.10g}", row[places["when"]], pnl, f"{paid:.8f}"]))
+            held, costs = held - closing * direction, costs * (1 - share)
+            if abs(held) < 1e-9:
+                held = costs = 0
+        if opening > 1e-9:
+            average = (average * abs(held) + price * opening) / (abs(held) + opening)
+            held += opening if amount > 0 else -opening
+            costs += cost * opening / abs(amount)
+        positions[symbol] = (held, average, costs)
+    if not table:
+        raise FileProblem("No closed trades found in that Order history.")
+
+    notes = ["Order history has no P&L in it, so it was worked out from your buys and sells. Check it against "
+             "TradingView. If the file doesn't go back to when you had no open trades, results can be wrong."]
+    if unknown:
+        notes.append(f"P&L can't be worked out for {', '.join(sorted(unknown))}. Use Balance history or Trade history for those.")
+    headers = ["Symbol", "Side", "Size", "Entry price", "Exit price", "Exit time", "P&L", "Commission"]
+    return headers, table, "TradingView Order history", notes
 
 
 # ---------- Other brokers ----------
@@ -429,16 +660,51 @@ def build_trades(headers, rows, columns, order=None, strategy="", symbol_for_all
             "has_order": any(NUMERIC_DATE.match(d) and not re.match(r"\d{4}", d) for d in dates)}
 
 
-def split_known(new_trades, trades_list):  # Separates new trades from the ones already in your journal
+def import_kind(trade):  # Which kind of file a saved trade came from
+    info = trade.get("import") or {}
+    return info.get("kind") or ("TradingView Balance history" if "balance-history" in info.get("file", "") else "")
+
+
+def key_facts(trade):  # What the broker said about a trade, even if you edited it later
+    symbol, when, pnl, size, entry, leave = trade["import_key"].rsplit("#", 1)[0].rsplit("|", 5)
+    numbers = [None if text == "None" else float(text) for text in (pnl, size, leave)]
+    return symbol, datetime.fromisoformat(when), *numbers
+
+
+def is_same_trade(new, old):  # Compares trades from two kinds of file. Some leave out the seconds
+    _, new_when, new_pnl, new_size, new_exit = new
+    _, old_when, old_pnl, old_size, old_exit = old
+    if abs((new_when - old_when).total_seconds()) > 60:
+        return False
+    if new_size and old_size and not math.isclose(abs(new_size), abs(old_size), rel_tol=1e-6):
+        return False
+    if new_exit is not None and old_exit is not None:
+        return math.isclose(new_exit, old_exit, rel_tol=1e-7)
+    return abs(new_pnl - old_pnl) < 0.011
+
+
+def split_known(new_trades, trades_list, kind=""):  # Separates new trades from the ones already in your journal
     keys = {trade["import_key"] for trade in trades_list if trade.get("import_key")}
 
     # Trades you typed in yourself have no key, so compare the date, symbol and P&L
     typed = [(trade["date"], trade["symbol"].upper(), round(trade["pnl"], 2))
              for trade in trades_list if not trade.get("import_key")]
+    # Trades that came from another kind of file, like Trade history when this is Balance history
+    others = {}
+    for trade in trades_list:
+        if trade.get("import_key") and import_kind(trade) != kind:
+            facts = key_facts(trade)
+            others.setdefault(facts[0], []).append(facts)
+
     fresh, known = [], []
     for trade in new_trades:
+        facts = key_facts(trade)
+        twin = next((old for old in others.get(facts[0], []) if is_same_trade(facts, old)), None)
         same = (trade["date"], trade["symbol"], trade["pnl"])
         if trade["import_key"] in keys:
+            known.append(trade)
+        elif twin:
+            others[facts[0]].remove(twin)
             known.append(trade)
         elif same in typed:
             typed.remove(same)  # One typed trade can only match one row

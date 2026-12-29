@@ -16,6 +16,7 @@
       <a href="{{ url_for(page) }}" {% if request.endpoint == page %}class="active" aria-current="page"{% endif %}>{{ name }}</a>
     {% endfor %}
     <a href="{{ url_for('add_trade') }}" class="button">Add trade</a>
+    <a href="{{ url_for('import_page') }}" class="button quiet">Import trades</a>
   </nav>
 
   <main>

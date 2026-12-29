@@ -15,7 +15,7 @@
 <section class="panel">
   <h2>Trades</h2>
   {% if trades %}
-    {{ trade_table(trades, show_date=False) }}
+    {{ trade_table(trades, request.path, show_date=False) }}
     <p class="hint">{{ stats.winning_trades }} won, {{ stats.losing_trades }} lost. Profit factor {{ stats.profit_factor }}.</p>
   {% else %}
     <p class="empty">No trades on this day. <a href="{{ url_for('add_trade', date=day) }}">Add one</a>.</p>

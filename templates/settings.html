@@ -1,11 +1,23 @@
 {% extends "base.html" %}
+{% from "parts.html" import restore_box %}
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
+{{ restore_box(deleted, "settings") }}
 <section class="panel narrow">
   <form method="post" class="add">
     <label>Journal name <input name="name" value="{{ journal_name }}" maxlength="40" placeholder="Journal"></label>
     <button class="button">Save</button>
+  </form>
+</section>
+
+<section class="panel narrow">
+  <h2>Reset journal</h2>
+  <p>Start again with an empty journal. This deletes your {{ trade_count }} trade{{ "s" if trade_count != 1 }}, {{ note_count }} daily note{{ "s" if note_count != 1 }} and journal name.</p>
+  <form method="post" action="{{ url_for('clear') }}" class="spaced"
+        onsubmit="return confirm('Reset your journal? This deletes all trades, daily notes and the journal name. You can put them back afterwards.')">
+    <input type="hidden" name="what" value="everything">
+    <button class="delete">Reset journal</button>
   </form>
 </section>
 {% endblock %}

@@ -4,7 +4,7 @@ A free trading journal that runs on your own computer. Built with Python and Fla
 
 - **Dashboard**: P&L line, daily results and key stats by week, month, year or in total
 - **Trades**: log side, size, prices, risk, mistakes and notes, then search and edit them
-- **Import**: load closed trades from TradingView (Balance history) or another broker's CSV file
+- **Import**: load closed trades from TradingView's exports (one tab or all of them) or another broker's CSV file
 - **Calendar**: every day's result, weekly totals, and a page per day with your own note
 - **Reports**: compare strategies, symbols, weekdays, time of day, long and short, and mistakes
 

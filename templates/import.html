@@ -11,16 +11,27 @@
 <section class="panel medium">
   <h2>From TradingView</h2>
   <ol class="steps">
-    <li>Open the trading panel under your chart.</li>
-    <li>Open the menu with your account name and choose Export data (or Download data).</li>
-    <li>Pick Balance history and save the file. TradingView needs to be set to English.</li>
+    <li>Open the Paper Trading panel under your chart.</li>
+    <li>Click the download button on the right, across from the Positions and Orders tabs.</li>
+    <li>Choose All tabs, or just one of them, and download.</li>
+    <li>Choose everything you downloaded below. You can pick several files at once.</li>
   </ol>
-  <h2>From another broker</h2>
+  <details>
+    <summary>Which TradingView files work?</summary>
+    <table>
+      <tr><td>Balance history</td><td>Best choice. Keep TradingView in English for this one.</td></tr>
+      <tr><td>Trade history</td><td>Works too.</td></tr>
+      <tr><td>Order history</td><td>Works, but P&amp;L is worked out from your buys and sells, so check it.</td></tr>
+      <tr><td>Positions, Orders, Activity log</td><td>Fine to include, but they have no finished trades to import.</td></tr>
+    </table>
+  </details>
+  <h2 class="spaced">From another broker</h2>
   <p>Export your closed trades as a CSV file. It needs a symbol, a date and a profit or loss for each trade.</p>
 </section>
 
 <form method="post" enctype="multipart/form-data" class="panel add medium">
-  <label>CSV file <input type="file" name="file" accept=".csv,.txt,.tsv,text/csv" required></label>
+  <label>Files <input type="file" name="file" accept=".csv,.txt,.tsv,.zip,text/csv" multiple required>
+    <small>CSV or zip. You can also drag them onto this box</small></label>
   <label>Strategy for these trades <input name="strategy" placeholder="Leave empty to use “Imported”">
     <small>You can change it on each trade later</small></label>
   <div class="actions"><button class="button">Preview trades</button><span class="hint">Nothing is saved yet</span></div>

@@ -1,6 +1,7 @@
 # Personal data stays off GitHub
 trades.json
 notes.json
+deleted.json
 *.tmp
 settings.json
 __pycache__/
