@@ -1,41 +1,16 @@
 {% extends "base.html" %}
+{% from "parts.html" import month_grid %}
 {% block title %}Calendar{% endblock %}
 {% block content %}
 <h1>Calendar</h1>
 <div class="periods">
   <div class="stepper">
-    <a href="{{ url_for('calendar_page', month=previous) }}" aria-label="Previous month">&larr;</a>
-    <strong>{{ title }}</strong>
-    <a href="{{ url_for('calendar_page', month=following) }}" aria-label="Next month">&rarr;</a>
+    <a href="{{ url_for('calendar_page', month=month.previous.strftime('%Y-%m')) }}" aria-label="Previous month">&larr;</a>
+    <strong>{{ month.title }}</strong>
+    <a href="{{ url_for('calendar_page', month=month.following.strftime('%Y-%m')) }}" aria-label="Next month">&rarr;</a>
   </div>
-  <strong class="figure {{ month_total | tone }}">{{ month_total | money }}</strong>
+  <strong class="figure {{ month.total | tone }}">{{ month.total | money }}</strong>
 </div>
-
-<div class="scroll">
-<div class="calendar">
-  {% for name in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Week"] %}
-    <div class="weekday">{{ name }}</div>
-  {% endfor %}
-
-  {% for week in weeks %}
-    {% for day in week.days %}
-      <a href="{{ url_for('day_page', text=day.date) }}" aria-label="{{ day.date | nice_date }}{% if day.count %}, {{ day.pnl | money }}{% endif %}"
-         class="day {{ 'outside' if not day.in_month }} {{ (day.pnl | tone) if day.count and day.in_month }}">
-        <span>{{ day.date.day }}{% if day.note %} <em>note</em>{% endif %}</span>
-        {% if day.count and day.in_month %}
-          <strong>{{ day.pnl | money }}</strong>
-          <small>{{ day.count }} trade{{ "s" if day.count > 1 }}</small>
-        {% endif %}
-      </a>
-    {% endfor %}
-    <div class="week-total">
-      {% if week.count %}
-        <strong class="{{ week.pnl | tone }}">{{ week.pnl | money }}</strong>
-        <small>{{ week.count }} trade{{ "s" if week.count > 1 }}</small>
-      {% endif %}
-    </div>
-  {% endfor %}
-</div>
-</div>
-<p class="hint">Open a day to see its trades and write a note.</p>
+<section class="panel big">{{ month_grid(month) }}</section>
+<p class="hint">Open a day to see its trades and write a note. The stronger the color, the bigger the day.</p>
 {% endblock %}

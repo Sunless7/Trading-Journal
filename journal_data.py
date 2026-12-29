@@ -250,9 +250,11 @@ def pnl_by_day(trades_list):  # Adds up the P&L and number of trades for each da
         if day is None:
             continue
         if day not in days:
-            days[day] = {"pnl": 0, "count": 0}
+            days[day] = {"pnl": 0, "count": 0, "wins": 0}
         days[day]["pnl"] += trade["pnl"]
         days[day]["count"] += 1
+        if trade["pnl"] > 0:
+            days[day]["wins"] += 1
     return days
 
 
@@ -304,6 +306,12 @@ def build_chart(trades_list):
         if abs(y_of(value) - y_of(0)) > 12:
             labels.append({"y": y_of(value), "value": value})
 
+    # The same for the bars: 0, the best day and the worst day
+    bar_labels = [{"y": bar_zero, "value": 0}]
+    for y, value in ((0, top), (100, bottom)):
+        if abs(y - bar_zero) > 12:
+            bar_labels.append({"y": y, "value": value})
+
     line = " ".join(f"{x_of(index)},{y_of(value)}" for index, value in enumerate(values))
     return {
         "points": points,
@@ -313,12 +321,15 @@ def build_chart(trades_list):
         "zero_y": y_of(0),
         "bar_zero": round(bar_zero, 2),
         "labels": labels,
+        "bar_labels": bar_labels,
         "final": total,
     }
 
 
 def build_calendar(trades_list, notes, year, month):  # A list of weeks, each with 7 day boxes and a total
     days = pnl_by_day(trades_list)
+    this_month = [abs(info["pnl"]) for day, info in days.items() if (day.year, day.month) == (year, month)]
+    biggest = max(this_month, default=0) or 1
     weeks = []
     for week in calendar.Calendar(firstweekday=0).monthdatescalendar(year, month):
         boxes = []
@@ -329,6 +340,9 @@ def build_calendar(trades_list, notes, year, month):  # A list of weeks, each wi
                 "in_month": day.month == month,
                 "pnl": info["pnl"] if info else None,
                 "count": info["count"] if info else 0,
+                "win_rate": info["wins"] / info["count"] * 100 if info else 0,
+                # How strong the colour is, in percent: bigger days stand out more
+                "strength": round(18 + abs(info["pnl"]) / biggest * 27) if info and day.month == month else 0,
                 "note": day.isoformat() in notes,
             })
         shown = [box for box in boxes if box["in_month"] and box["count"]]
@@ -336,6 +350,7 @@ def build_calendar(trades_list, notes, year, month):  # A list of weeks, each wi
             "days": boxes,
             "pnl": sum(box["pnl"] for box in shown),
             "count": sum(box["count"] for box in shown),
+            "active": len(shown),
         })
 
     month_total = sum(week["pnl"] for week in weeks)

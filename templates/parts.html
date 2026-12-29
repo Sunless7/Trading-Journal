@@ -111,3 +111,46 @@
   <input type="hidden" name="remove">
 </form>
 {% endmacro %}
+
+{# One month as boxes, with the total of each week at the end #}
+{% macro month_grid(month) %}
+<div class="scroll">
+<div class="calendar">
+  {% for name in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Total"] %}
+    <div class="weekday">{{ name }}</div>
+  {% endfor %}
+  {% for week in month.weeks %}
+    {% for day in week.days %}
+      {% set traded = day.count and day.in_month %}
+      <a href="{{ url_for('day_page', text=day.date) }}" aria-label="{{ day.date | nice_date }}{% if day.count %}, {{ day.pnl | money }}{% endif %}"
+         class="day {{ 'outside' if not day.in_month }} {{ (day.pnl | tone) if traded }}" {% if traded %}style="--strength: {{ day.strength }}%"{% endif %}>
+        <span>{{ day.date.day }}{% if day.note %} <em>note</em>{% endif %}</span>
+        {% if traded %}
+          <strong>{{ day.pnl | short_money }}</strong>
+          <small>{{ day.count }} trade{{ "s" if day.count > 1 }}</small>
+          <small>{{ "%.0f" | format(day.win_rate) }}% won</small>
+        {% endif %}
+      </a>
+    {% endfor %}
+    <div class="week-total">
+      <span>Week {{ loop.index }}</span>
+      <strong class="{{ week.pnl | tone }}">{{ week.pnl | short_money }}</strong>
+      <small>{{ week.active }} day{{ "s" if week.active != 1 }}</small>
+    </div>
+  {% endfor %}
+</div>
+</div>
+{% endmacro %}
+
+{# A ring or a half ring. "parts" is a list of (percent, colour class). They follow each other around it #}
+{% macro gauge(parts, half=False) %}
+<svg class="gauge {{ 'half' if half }}" viewBox="0 0 80 {{ 44 if half else 80 }}" aria-hidden="true">
+  {% set path = "M6 40a34 34 0 0 1 68 0" if half else "M40 6a34 34 0 1 1 0 68a34 34 0 1 1 0-68" %}
+  <path d="{{ path }}"/>
+  {% set place = namespace(start=0) %}
+  {% for size, name in parts if size > 0 %}
+  <path class="{{ name }}" d="{{ path }}" pathLength="100" stroke-dasharray="{{ [size - (2 if size < 100 else 0), 0.5] | max }} 200" stroke-dashoffset="-{{ place.start }}"/>
+  {% set place.start = place.start + size %}
+  {% endfor %}
+</svg>
+{% endmacro %}

@@ -12,7 +12,7 @@ from journal_data import (SCREENSHOT_NAME, SCREENSHOTS_FOLDER, build_calendar, b
                           load_notes, load_trades, new_id, newest_first, parse_date, picture_type,
                           restore_deleted, save_name, save_note, save_screenshot, save_trades,
                           screenshot_names, search_trades, trades_between)
-from stats import GROUPINGS, breakdown, get_stats, r_multiple
+from stats import GROUPINGS, breakdown, dashboard_numbers, get_stats, journal_score, r_multiple
 
 app = Flask(__name__)
 
@@ -47,6 +47,19 @@ def money(value):  # 290 -> +$290.00, -10 -> -$10.00, 0 -> $0.00
     if value < 0:
         return f"-${abs(value):,.2f}"
     return "$0.00"
+
+
+@app.template_filter("short_money")
+def short_money(value):  # For small spaces: 188.63 -> +$189, -37.5 -> -$37.50, 1050 -> +$1.05K
+    size = abs(round(value, 2))
+    for limit, letter in ((999_995, "M"), (999.5, "K")):
+        if size >= limit:
+            text = f"{size / (1_000_000 if letter == 'M' else 1_000):.2f}".rstrip("0").rstrip(".") + letter
+            break
+    else:
+        text = f"{size:.0f}" if size >= 100 else f"{size:.2f}".removesuffix(".00")
+    sign = "+" if value > 0 else "-" if value < 0 else ""
+    return f"{sign if size else ''}${text}"
 
 
 @app.template_filter("tone")
@@ -89,6 +102,23 @@ def trades_in(period):
     return trades_list
 
 
+def asked_month():  # The month in the address, like ?month=2026-12, or None
+    day = parse_date(request.args.get("month", "") + "-01")
+    return day if day and 2000 <= day.year <= 2100 else None
+
+
+def newest_day(trades_list):  # The day of your newest trade, or today if there are none
+    return max((d for d in (parse_date(t["date"]) for t in trades_list) if d), default=date.today())
+
+
+def month_calendar(trades_list, day):  # Everything the calendar of one month needs
+    weeks, total = build_calendar(trades_list, load_notes(), day.year, day.month)
+    month = get_period("month", day)
+    return {"title": month["title"], "weeks": weeks, "total": total,
+            "active": sum(week["active"] for week in weeks),
+            "previous": month["previous"], "following": month["following"]}
+
+
 # ---------- Pages for looking back ----------
 
 @app.route("/")
@@ -96,12 +126,26 @@ def dashboard():
     view, period = chosen_period()
     trades_list = trades_in(period)
     mistakes = breakdown(trades_list, "mistake")
+
+    # The calendar always shows a whole month: the one you picked, or the newest one with trades
+    if view == "month":
+        shown = period["first"]
+    elif period and not trades_list:
+        shown = period["first"]
+    else:
+        shown = newest_day(trades_list)
+    shown = asked_month() or shown
+
     return render_template(
         "dashboard.html",
         view=view,
         period=period,
         stats=get_stats(trades_list),
+        numbers=dashboard_numbers(trades_list),
+        score=journal_score(trades_list),
+        month=month_calendar(load_trades(), shown),
         chart=build_chart(trades_list),
+        weekdays=breakdown(trades_list, "weekday"),
         strategies=breakdown(trades_list, "strategy")[:6],
         mistakes=mistakes[::-1][:6],  # Most expensive first
         recent=newest_first(trades_list)[:6],
@@ -121,24 +165,7 @@ def reports():
 @app.route("/calendar")
 def calendar_page():
     trades_list = load_trades()
-
-    # Open on the month of your newest trade, unless the address asks for another one
-    dates = [d for d in (parse_date(t["date"]) for t in trades_list) if d]
-    shown = max(dates) if dates else date.today()
-    asked = parse_date(request.args.get("month", "") + "-01")
-    if asked and 2000 <= asked.year <= 2100:
-        shown = asked
-
-    weeks, month_total = build_calendar(trades_list, load_notes(), shown.year, shown.month)
-    month = get_period("month", shown)
-    return render_template(
-        "calendar.html",
-        title=month["title"],
-        weeks=weeks,
-        month_total=month_total,
-        previous=month["previous"].strftime("%Y-%m"),
-        following=month["following"].strftime("%Y-%m"),
-    )
+    return render_template("calendar.html", month=month_calendar(trades_list, asked_month() or newest_day(trades_list)))
 
 
 @app.route("/day/<text>", methods=["GET", "POST"])

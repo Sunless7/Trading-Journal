@@ -3,7 +3,7 @@ import math
 
 from functions import (calculate_average_loss, calculate_average_win, calculate_profit_factor,
                        calculate_total_pnl, calculate_win_rate, count_trades)
-from journal_data import parse_date, pnl_by_day
+from journal_data import newest_first, parse_date, pnl_by_day
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -70,6 +70,94 @@ def get_stats(trades_list):
         "winning_days": winning_days,
         "total_days": len(days),
         "day_win_rate": calculate_win_rate(winning_days, len(days)),
+    }
+
+
+# ---------- Extra numbers for the dashboard ----------
+
+def streak(results):  # Newest result first. 3 means three wins in a row, -2 means two losses in a row
+    count = 0
+    for pnl in results:
+        if pnl > 0 and count >= 0:
+            count += 1
+        elif pnl < 0 and count <= 0:
+            count -= 1
+        else:
+            break
+    return count
+
+
+def dashboard_numbers(trades_list):  # What the cards at the top of the dashboard need
+    wins = sum(trade["pnl"] for trade in trades_list if trade["pnl"] > 0)
+    losses = -sum(trade["pnl"] for trade in trades_list if trade["pnl"] < 0)
+    average_win = calculate_average_win(trades_list)
+    average_loss = -calculate_average_loss(trades_list)
+    days = pnl_by_day(trades_list)
+    results = {day: info["pnl"] for day, info in days.items()}
+    return {
+        "won_share": wins / (wins + losses) * 100 if wins + losses else 0,
+        "ratio": average_win / average_loss if average_win and average_loss else None,
+        "ratio_share": average_win / (average_win + average_loss) * 100 if average_win + average_loss else 0,
+        "trade_streak": streak([trade["pnl"] for trade in newest_first(trades_list)]),
+        "day_streak": streak([results[day] for day in sorted(results, reverse=True)]),
+        "best_day": max(results, key=results.get) if results else None,
+        "worst_day": min(results, key=results.get) if results else None,
+        "results": results,
+    }
+
+
+def out_of_100(value, full):  # 0 when value is 0 or less, 100 when it reaches "full"
+    return max(0, min(100, value / full * 100))
+
+
+def journal_score(trades_list):
+    # Six parts that each go from 0 to 100. The score is simply their average.
+    # Change the numbers here if you want to make it stricter or easier.
+    days = pnl_by_day(trades_list)
+    if not days:
+        return None
+    stats = get_stats(trades_list)
+    numbers = dashboard_numbers(trades_list)
+    drawdown = -stats["max_drawdown"]
+
+    total = peak = 0
+    for day in sorted(days):
+        total += days[day]["pnl"]
+        peak = max(peak, total)
+
+    # With no losses yet there is nothing to divide by, so a profit counts as full marks
+    profit_factor = calculate_profit_factor(trades_list) or 0
+    won_only = stats["average_win"] > 0 and not stats["average_loss"]
+    recovery = total / drawdown if drawdown else (math.inf if total > 0 else 0)
+    good_days = [info["pnl"] for info in days.values() if info["pnl"] > 0]
+    best_share = max(good_days) / sum(good_days) * 100 if good_days else 100
+
+    parts = [
+        ("Win rate", out_of_100(stats["win_rate"], 60), "Full marks at 60%"),
+        ("Profit factor", out_of_100(profit_factor, 2.5), "Full marks at 2.5"),
+        ("Win/loss size", 100 if won_only else out_of_100(numbers["ratio"] or 0, 2.5),
+         "Full marks when a win is 2.5 times a loss"),
+        ("Recovery", out_of_100(recovery, 3.5), "Full marks when your profit is 3.5 times your max drawdown"),
+        ("Drawdown", max(0, 100 - drawdown / peak * 100) if peak > 0 else 0,
+         "How much of your best total you kept during your worst fall"),
+        ("Consistency", out_of_100(100 - best_share, 80), "Full marks when no day makes more than 20% of your winnings"),
+    ]
+
+    # Where each part goes in the six-sided drawing
+    def spot(index, distance):
+        angle = math.radians(index * 60 - 90)
+        return round(130 + distance * math.cos(angle), 1), round(92 + distance * math.sin(angle), 1)
+
+    def shape(sizes):
+        return " ".join("{},{}".format(*spot(index, 64 * size / 100)) for index, size in enumerate(sizes))
+
+    return {
+        "score": sum(points for _, points, _ in parts) / len(parts),
+        "parts": [{"name": name, "points": points, "about": about, "corner": spot(index, 64), "label": spot(index, 76),
+                   "anchor": ("middle", "start", "start", "middle", "end", "end")[index]}
+                  for index, (name, points, about) in enumerate(parts)],
+        "shape": shape([points for _, points, _ in parts]),
+        "rings": [shape([size] * 6) for size in (25, 50, 75, 100)],
     }
 
 

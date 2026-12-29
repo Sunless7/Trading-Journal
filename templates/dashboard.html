@@ -1,75 +1,167 @@
 {% extends "base.html" %}
-{% from "parts.html" import period_picker %}
+{% from "parts.html" import gauge, month_grid, period_picker %}
 {% block title %}Dashboard{% endblock %}
+
+{# "3 wins" in green or "2 losses" in red #}
+{% macro streak(count, name) %}
+<div><b class="{{ count | tone }}">{{ count | abs }}</b><small>{{ ("winning " if count > 0 else "losing " if count < 0) }}{{ name }}{{ "s" if count | abs != 1 }}</small></div>
+{% endmacro %}
+
+{# The info chart.js shows for the day under your mouse #}
+{% macro day_info(p) %}data-x="{{ p.x }}" data-y="{{ p.y }}" data-day="{{ p.day | nice_date }}" data-pnl="{{ p.pnl | money }}" data-total="{{ p.total | money }}"{% endmacro %}
+
 {% block content %}
-<h1>Dashboard</h1>
-{{ period_picker("dashboard", view, period) }}
+<div class="title">
+  <h1>Dashboard</h1>
+  {{ period_picker("dashboard", view, period) }}
+</div>
 
-<section class="panel hero">
-  <div class="headline">
-    <div>
-      <span>Net P&amp;L</span>
-      <strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong>
+<section class="cards" aria-label="Your main numbers">
+  <div class="card"><div><span>Net P&amp;L</span><strong class="{{ stats.total_pnl | tone }}">{{ stats.total_pnl | money }}</strong>
+    <small>{{ stats.total_trades }} trade{{ "s" if stats.total_trades != 1 }}, {{ stats.total_days }} day{{ "s" if stats.total_days != 1 }}</small></div></div>
+
+  {% set even = stats.total_trades - stats.winning_trades - stats.losing_trades %}
+  {% set one = 100 / stats.total_trades if stats.total_trades else 0 %}
+  <div class="card"><div><span>Win rate</span><strong>{{ "%.1f" | format(stats.win_rate) }}%</strong>
+    <small>{{ stats.winning_trades }} won, {{ stats.losing_trades }} lost{% if even %}, {{ even }} even{% endif %}</small></div>
+    {{ gauge([(stats.winning_trades * one, "win"), (even * one, "even"), (stats.losing_trades * one, "loss")], half=True) }}</div>
+
+  <div class="card"><div><span>Profit factor</span><strong>{{ stats.profit_factor }}</strong><small>Won for each $1 lost</small></div>
+    {{ gauge([(numbers.won_share, "win"), (100 - numbers.won_share if stats.losing_trades else 0, "loss")]) }}</div>
+
+  <div class="card tall"><div><span>Average win / loss</span><strong>{{ "%.2f" | format(numbers.ratio) if numbers.ratio else "N/A" }}</strong></div>
+    <div class="split" aria-hidden="true"><i class="win" style="flex-grow: {{ numbers.ratio_share }}"></i><i class="loss" style="flex-grow: {{ 100 - numbers.ratio_share if stats.losing_trades else 0 }}"></i></div>
+    <div class="ends"><small class="{{ stats.average_win | tone }}">{{ stats.average_win | short_money }}</small><small class="{{ stats.average_loss | tone }}">{{ stats.average_loss | short_money }}</small></div></div>
+
+  <div class="card tall"><span>Current streak</span>
+    <div class="streaks">{{ streak(numbers.day_streak, "day") }}{{ streak(numbers.trade_streak, "trade") }}</div></div>
+</section>
+
+<div class="overview">
+  <section class="panel" id="calendar">
+    <div class="periods">
+      <div class="stepper">
+        {% set ahead = {"view": "month", "day": month.previous} if view == "month" else {"view": view, "day": period.first if period else none, "month": month.previous.strftime("%Y-%m"), "_anchor": "calendar"} %}
+        {% set after = {"view": "month", "day": month.following} if view == "month" else {"view": view, "day": period.first if period else none, "month": month.following.strftime("%Y-%m"), "_anchor": "calendar"} %}
+        <a href="{{ url_for('dashboard', **ahead) }}" aria-label="Calendar: previous month">&larr;</a>
+        <h2>{{ month.title }}</h2>
+        <a href="{{ url_for('dashboard', **after) }}" aria-label="Calendar: next month">&rarr;</a>
+      </div>
+      <p>Month: <b class="{{ month.total | tone }}">{{ month.total | short_money }}</b> <span class="tag">{{ month.active }} day{{ "s" if month.active != 1 }}</span></p>
     </div>
-    <p>{{ stats.total_trades }} trade{{ "s" if stats.total_trades != 1 }} over {{ stats.total_days }} day{{ "s" if stats.total_days != 1 }}</p>
-  </div>
+    {{ month_grid(month) }}
+  </section>
 
-  {% if chart %}
-  <!-- chart.js shows the details of the day under your mouse -->
-  <div class="chart {{ chart.final | tone }}" tabindex="0" role="img"
-       aria-label="Running total of your P&amp;L, with daily results below it. Use the left and right arrow keys to read each day.">
-    <div class="plot curve">
-      {% for label in chart.labels %}
-        <span class="level" style="top: {{ label.y }}%">{{ label.value | money }}</span>
-      {% endfor %}
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="0" x2="100" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}"/>
-        <polygon points="{{ chart.area }}"/>
-        <polyline points="{{ chart.line }}"/>
+  <div class="side">
+    <section class="panel">
+      <h2>Journal score</h2>
+      {% if score %}
+      <svg class="radar" viewBox="-28 0 316 184" aria-hidden="true">
+        {% for ring in score.rings %}<polygon points="{{ ring }}"/>{% endfor %}
+        {% for part in score.parts %}<line x1="130" y1="92" x2="{{ part.corner[0] }}" y2="{{ part.corner[1] }}"/>
+        <text x="{{ part.label[0] }}" y="{{ part.label[1] + 4 }}" text-anchor="{{ part.anchor }}">{{ part.name }}</text>{% endfor %}
+        <polygon class="shape" points="{{ score.shape }}"/>
       </svg>
-      <i class="dot" style="left: {{ chart.points[-1].x }}%; top: {{ chart.points[-1].y }}%"></i>
-    </div>
-    <div class="plot bars">
-      <i class="base" style="top: {{ chart.bar_zero }}%"></i>
-      {% for p in chart.points %}
-        <i class="bar {{ p.pnl | tone }}" style="left: {{ p.x }}%; width: {{ chart.slot }}%; top: {{ p.bar_top }}%; height: {{ p.bar_size }}%"
-           data-x="{{ p.x }}" data-y="{{ p.y }}" data-day="{{ p.day | nice_date }}"
-           data-pnl="{{ p.pnl | money }}" data-total="{{ p.total | money }}"></i>
-      {% endfor %}
-    </div>
-    <div class="crosshair" hidden></div>
-    <div class="tooltip" role="status" hidden><strong></strong><span></span><span></span></div>
-  </div>
-  <div class="range"><span>{{ chart.points[0].day | nice_date }}</span><span>{{ chart.points[-1].day | nice_date }}</span></div>
-  <details>
-    <summary>Show as a table</summary>
-    <div class="scroll"><table>
-      <tr><th>Day</th><th class="number">Trades</th><th class="number">P&amp;L</th><th class="number">Running total</th></tr>
-      {% for p in chart.points | reverse %}
-      <tr><td><a href="{{ url_for('day_page', text=p.day) }}">{{ p.day | nice_date }}</a></td><td class="number">{{ p.count }}</td>
-          <td class="number {{ p.pnl | tone }}">{{ p.pnl | money }}</td><td class="number">{{ p.total | money }}</td></tr>
-      {% endfor %}
-    </table></div>
-  </details>
-  {% elif period %}
-    <p class="empty">No trades in this {{ view }}. Use the arrows to look at another one, or <a href="{{ url_for('add_trade') }}">add a trade</a>.</p>
-  {% else %}
-    <p class="empty">Your P&amp;L line starts with your first trade. <a href="{{ url_for('add_trade') }}">Add a trade</a> or <a href="{{ url_for('import_page') }}">import a file</a>.</p>
-  {% endif %}
-</section>
+      <div class="score"><strong>{{ "%.0f" | format(score.score) }}</strong>
+        <div><div class="meter"><i style="left: {{ score.score }}%"></i></div><div class="ends"><small>0</small><small>50</small><small>100</small></div></div></div>
+      {% if stats.total_trades < 20 %}<p class="hint">Based on only {{ stats.total_trades }} trade{{ "s" if stats.total_trades != 1 }}. It means more once you have about 20.</p>{% endif %}
+      <details><summary>How it's worked out</summary>
+        <table>{% for part in score.parts %}<tr><td>{{ part.name }}<br><small>{{ part.about }}</small></td><td class="number">{{ "%.0f" | format(part.points) }}</td></tr>{% endfor %}</table>
+        <p class="hint">Your score is the average of these six. It looks back at your trades and doesn't predict future ones.</p></details>
+      {% else %}<p class="empty">Your score shows up after your first trade.</p>{% endif %}
+    </section>
 
-<section class="stats">
-  <div><span>Win rate</span><strong>{{ "%.1f" | format(stats.win_rate) }}%</strong><small>{{ stats.winning_trades }} won, {{ stats.losing_trades }} lost</small></div>
-  <div><span>Winning days</span><strong>{{ "%.1f" | format(stats.day_win_rate) }}%</strong><small>{{ stats.winning_days }} of {{ stats.total_days }} days</small></div>
-  <div><span>Profit factor</span><strong>{{ stats.profit_factor }}</strong><small>Money won for each $1 lost</small></div>
-  <div><span>Average trade</span><strong class="{{ stats.average_trade | tone }}">{{ stats.average_trade | money }}</strong><small>What one trade makes you</small></div>
-  <div><span>Average win</span><strong class="{{ stats.average_win | tone }}">{{ stats.average_win | money }}</strong></div>
-  <div><span>Average loss</span><strong class="{{ stats.average_loss | tone }}">{{ stats.average_loss | money }}</strong></div>
-  <div><span>Max drawdown</span><strong class="{{ stats.max_drawdown | tone }}">{{ stats.max_drawdown | money }}</strong><small>Biggest fall from a high point</small></div>
-  <div><span>Average R</span><strong>{{ stats.average_r | r }}</strong><small>{{ "Profit compared to risk" if stats.average_r is not none else "Fill in risk on a trade to see this" }}</small></div>
-</section>
+    <section class="panel">
+      <h2>Running P&amp;L</h2>
+      {% if chart %}
+      <div class="chart" tabindex="0" role="img" aria-label="Running total of your P&amp;L. Use the left and right arrow keys to read each day.">
+        <div class="plot curve">
+          {% for label in chart.labels %}<span class="level" style="top: {{ label.y }}%">{{ label.value | short_money }}</span>{% endfor %}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <!-- Green above zero and red below it -->
+            <linearGradient id="fill" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="100">
+              <stop class="win" offset="0%" stop-opacity="0.6"/><stop class="win" offset="{{ chart.zero_y }}%" stop-opacity="0.08"/>
+              <stop class="loss" offset="{{ chart.zero_y }}%" stop-opacity="0.08"/><stop class="loss" offset="100%" stop-opacity="0.6"/></linearGradient>
+            <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="100">
+              <stop class="win" offset="{{ chart.zero_y }}%"/><stop class="loss" offset="{{ chart.zero_y }}%"/></linearGradient>
+            <line x1="0" x2="100" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}"/>
+            <polygon points="{{ chart.area }}" fill="url(#fill)"/>
+            <polyline points="{{ chart.line }}" stroke="url(#edge)"/>
+          </svg>
+          {% for p in chart.points %}<i hidden {{ day_info(p) }}></i>{% endfor %}
+          <i class="dot" style="left: {{ chart.points[-1].x }}%; top: {{ chart.points[-1].y }}%"></i>
+        </div>
+        <div class="crosshair" hidden></div>
+        <div class="tooltip" role="status" hidden><strong></strong><span></span><span></span></div>
+      </div>
+      <div class="range"><span>{{ chart.points[0].day | nice_date }}</span><span>{{ chart.points[-1].day | nice_date }}</span></div>
+      <details>
+        <summary>Show as a table</summary>
+        <div class="scroll"><table>
+          <tr><th>Day</th><th class="number">Trades</th><th class="number">P&amp;L</th><th class="number">Total</th></tr>
+          {% for p in chart.points | reverse %}
+          <tr><td><a href="{{ url_for('day_page', text=p.day) }}">{{ p.day }}</a></td><td class="number">{{ p.count }}</td>
+              <td class="number {{ p.pnl | tone }}">{{ p.pnl | money }}</td><td class="number">{{ p.total | money }}</td></tr>
+          {% endfor %}
+        </table></div>
+      </details>
+      {% elif period %}
+        <p class="empty">No trades in this {{ view }}. Use the arrows at the top to look at another one, or <a href="{{ url_for('add_trade') }}">add a trade</a>.</p>
+      {% else %}
+        <p class="empty">Your P&amp;L line starts with your first trade. <a href="{{ url_for('add_trade') }}">Add a trade</a> or <a href="{{ url_for('import_page') }}">import a file</a>.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
 
 <div class="columns">
+  <section class="panel">
+    <h2>P&amp;L each day</h2>
+    {% if chart %}
+    <div class="chart" tabindex="0" role="img" aria-label="P&amp;L of each day. Use the left and right arrow keys to read each day.">
+      <div class="plot bars">
+        {% for label in chart.bar_labels %}<span class="level" style="top: {{ label.y }}%">{{ label.value | short_money }}</span>{% endfor %}
+        <i class="base" style="top: {{ chart.bar_zero }}%"></i>
+        {% for p in chart.points %}
+        <i class="bar {{ p.pnl | tone }}" style="left: {{ p.x }}%; width: {{ chart.slot }}%; top: {{ p.bar_top }}%; height: {{ p.bar_size }}%" {{ day_info(p) }}></i>
+        {% endfor %}
+      </div>
+      <div class="crosshair" hidden></div>
+      <div class="tooltip" role="status" hidden><strong></strong><span></span><span></span></div>
+    </div>
+    <dl class="facts">
+      {% for name, day in [("Best day", numbers.best_day), ("Worst day", numbers.worst_day)] %}
+      <div><dt>{{ name }}</dt><dd><a href="{{ url_for('day_page', text=day) }}">{{ day | nice_date }}</a> <b class="{{ numbers.results[day] | tone }}">{{ numbers.results[day] | money }}</b></dd></div>
+      {% endfor %}
+    </dl>
+    {% else %}<p class="empty">Each day gets its own bar here.</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>Your weekdays</h2>
+    {% if weekdays %}
+    <table>
+      <tr><th>Day</th><th class="wide" aria-hidden="true"></th><th class="number">Win rate</th><th class="number">P&amp;L</th></tr>
+      {% for row in weekdays %}
+      <tr><td>{{ row.name }}</td><td class="wide" aria-hidden="true"><div class="compare"><i class="{{ row.total_pnl | tone }}" style="width: {{ row.bar / 2 }}%"></i></div></td>
+          <td class="number">{{ "%.0f" | format(row.win_rate) }}%</td><td class="number {{ row.total_pnl | tone }}">{{ row.total_pnl | short_money }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="empty">See which weekdays go best for you.</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>Recent trades</h2>
+    {% if recent %}
+    <table>
+      <tr><th>Date</th><th>Symbol</th><th class="number">P&amp;L</th></tr>
+      {% for trade in recent %}
+      <tr><td>{{ trade.date }}</td><td><a href="{{ url_for('edit_trade', trade_id=trade.id) }}">{{ trade.symbol | upper }}</a></td><td class="number {{ trade.pnl | tone }}">{{ trade.pnl | money }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="empty">Nothing yet.</p>{% endif %}
+  </section>
+
   <section class="panel">
     <h2>Strategies</h2>
     {% if strategies %}
@@ -95,15 +187,13 @@
   </section>
 
   <section class="panel">
-    <h2>Recent trades</h2>
-    {% if recent %}
-    <table>
-      <tr><th>Date</th><th>Symbol</th><th class="number">P&amp;L</th></tr>
-      {% for trade in recent %}
-      <tr><td>{{ trade.date }}</td><td><a href="{{ url_for('edit_trade', trade_id=trade.id) }}">{{ trade.symbol | upper }}</a></td><td class="number {{ trade.pnl | tone }}">{{ trade.pnl | money }}</td></tr>
-      {% endfor %}
-    </table>
-    {% else %}<p class="empty">Nothing yet.</p>{% endif %}
+    <h2>More numbers</h2>
+    <dl class="facts">
+      <div><dt>Average trade</dt><dd class="{{ stats.average_trade | tone }}">{{ stats.average_trade | money }}</dd></div>
+      <div><dt>Winning days</dt><dd>{{ stats.winning_days }} of {{ stats.total_days }} ({{ "%.0f" | format(stats.day_win_rate) }}%)</dd></div>
+      <div><dt>Max drawdown <small>Biggest fall from a high point</small></dt><dd class="{{ stats.max_drawdown | tone }}">{{ stats.max_drawdown | money }}</dd></div>
+      <div><dt>Average R <small>{{ "Profit compared to risk" if stats.average_r is not none else "Fill in risk on a trade to see this" }}</small></dt><dd>{{ stats.average_r | r }}</dd></div>
+    </dl>
   </section>
 </div>
 {% endblock %}

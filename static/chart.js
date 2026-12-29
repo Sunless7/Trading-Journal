@@ -1,11 +1,17 @@
-// Shows the day under your mouse (or picked with the arrow keys) on the dashboard chart
+// Shows the day under your mouse (or picked with the arrow keys) on the dashboard charts
 for (const chart of document.querySelectorAll(".chart")) {
-  const days = [...chart.querySelectorAll(".bar")];
+  const days = [...chart.querySelectorAll("[data-day]")];
   const crosshair = chart.querySelector(".crosshair");
   const tooltip = chart.querySelector(".tooltip");
-  const dot = chart.querySelector(".dot");
+  const dot = chart.querySelector(".dot");  // Only the running total has one
   const [title, dayLine, totalLine] = tooltip.children;
   let current = days.length;
+
+  function moveDot(day) {
+    if (!dot) return;
+    dot.style.left = day.x + "%";
+    dot.style.top = day.y + "%";
+  }
 
   function show(index) {
     current = Math.max(0, Math.min(days.length - 1, index));
@@ -14,8 +20,7 @@ for (const chart of document.querySelectorAll(".chart")) {
     dayLine.textContent = "Day: " + day.pnl;
     totalLine.textContent = "Running total: " + day.total;
     crosshair.style.left = day.x + "%";
-    dot.style.left = day.x + "%";
-    dot.style.top = day.y + "%";
+    moveDot(day);
     crosshair.hidden = tooltip.hidden = false;
 
     // Keep the box inside the chart
@@ -26,9 +31,7 @@ for (const chart of document.querySelectorAll(".chart")) {
 
   function hide() {
     crosshair.hidden = tooltip.hidden = true;
-    const last = days[days.length - 1].dataset;
-    dot.style.left = last.x + "%";
-    dot.style.top = last.y + "%";
+    moveDot(days[days.length - 1].dataset);
     current = days.length;
   }
 

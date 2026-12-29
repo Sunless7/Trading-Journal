@@ -2,7 +2,8 @@
 
 A free trading journal that runs on your own computer. Built with Python and Flask.
 
-- **Dashboard**: P&L line, daily results and key stats by week, month, year or in total
+- **Dashboard**: stat cards, a month calendar, a score from 0 to 100, your running P&L, streaks and weekdays, by week,
+  month, year or in total, in dark or light mode
 - **Trades**: log side, size, prices, risk, mistakes and notes, then search and edit them
 - **Chart screenshots**: crop your screen with PrtSc, paste it into a trade with Ctrl+V, and see it in your trade list
 - **Import**: load closed trades from TradingView's exports (one tab or all of them) or another broker's CSV file
