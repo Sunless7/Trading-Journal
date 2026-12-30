@@ -75,6 +75,8 @@ Good to know:
 - **Contracts:** index futures change to a new contract in March, June, September and December. A dashed line shows where,
   and an open trade is closed just before it.
 - **SMT lines** show up 3 candles later, once the high or low is clear. They are a reason to look closer, not a signal.
+- **Go to:** the time in the calendar also sets the **Previous** and **Next** buttons above it. Pick 9:00 and they go to
+  9:00 instead of the 9:30 open.
 - **Drawings:** right-click the chart and pick **Remove all drawings** to clear them. Price alerts stay. Ctrl+Z brings
   the drawings back until you close or reload the page.
 

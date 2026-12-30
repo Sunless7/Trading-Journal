@@ -49,7 +49,7 @@ function startReplay(desk, setup) {
 
   // What you picked last time
   const saved = JSON.parse(localStorage.getItem("replay") || "{}");
-  const picks = { frame: 5, speed: "3", smt: true, opens: true, sessions: true, magnet: false, ...TRADINGVIEW_LOOK, ...saved };
+  const picks = { frame: 5, speed: "3", smt: true, opens: true, sessions: true, magnet: false, goal: "09:30", ...TRADINGVIEW_LOOK, ...saved };
   const keep = () => localStorage.setItem("replay", JSON.stringify(picks));
   if (!find("frames").querySelector(`[value="${picks.frame}"]`)) picks.frame = Number(find("frames").querySelector("button").value);
 
@@ -378,23 +378,36 @@ function startReplay(desk, setup) {
     wake();
   }
 
-  async function goToOpen() {  // Goes to the next 9:30 at once, but stops when something happens to your trade
+  // Previous and Next in the Go to menu use the time from its calendar. It's 9:30 until you change it
+  function goalOffset() {  // Seconds after 18:00, when the trading day starts
+    const [hour, minute] = picks.goal.split(":").map(Number);
+    const offset = (hour * HOUR + minute * 60 + 6 * HOUR) % DAY;
+    return offset < 23 * HOUR ? offset : 0;  // The market is closed from 17:00 to 18:00, so wait for 18:00
+  }
+  function showGoal() {
+    const name = picks.goal === "09:30" ? "9:30 open" : clockText(Date.parse(`2000-01-01T${picks.goal}Z`) / 1000).replace(/^0/, "");
+    find("last-open").textContent = "Previous " + name;
+    find("open").textContent = "Next " + name;
+  }
+
+  async function goToOpen() {  // Goes to the next 9:30 (or your time) at once, but stops when something happens to your trade
     if (!loaded || busy) return;
     pause();
     busy = true;
-    const goal = marketTime() < dayStart(marketTime()) + 15.5 * HOUR ? dayStart(marketTime()) + 15.5 * HOUR : null;
-    const before = [position, order];
-    let done = false;
+    const offset = goalOffset(), before = [position, order];
+    let goal = null, done = false;
     try {
       while (!done && (main.next || main.more || moving)) {
         if (!main.next && main.more) await main.loadNext();
-        const start = marketTime();
+        if (goal === null) {  // Count from the candle that comes now, so you never stay on the same open
+          const from = moving || !main.next ? marketTime() : main.next[TIME], today = dayStart(from) + offset;
+          goal = from < today ? today : today + DAY;
+        }
         done = moveOn(200000, () => {
           if (moving) return position !== before[0] || order !== before[1];
           const next = main.next && main.next[TIME];
           if (!next) return true;
-          const open = goal || dayStart(start) + DAY + 15.5 * HOUR;
-          return (next >= open && next - dayStart(next) >= 15.5 * HOUR && next - dayStart(next) < 23 * HOUR) || position !== before[0] || order !== before[1];
+          return (next >= goal && next - dayStart(next) >= offset) || position !== before[0] || order !== before[1];
         });
         if (done && !main.next && main.more) done = false;
       }
@@ -410,14 +423,18 @@ function startReplay(desk, setup) {
     if (!loaded || busy) return;
     goBack(candleStart((moving ? moving.bar : main.now)[TIME], picks.frame));
   }
-  function backToOpen() {  // To the last 9:30 that already passed
+  function backToOpen() {  // To the last 9:30 (or your time) that already passed
     if (!loaded || busy) return;
-    const isOpen = (bar) => bar[TIME] - dayStart(bar[TIME]) === 15.5 * HOUR;
+    const offset = goalOffset();
+    const isOpen = (bar, before) => {  // The first candle of its day at that time or later
+      const open = dayStart(bar[TIME]) + offset;
+      return bar[TIME] === open || Boolean(before && bar[TIME] > open && before[TIME] < open);
+    };
     let at = moving ? main.at + 1 : main.at;
-    while (at >= 0 && !isOpen(main.bars[at])) at--;
+    while (at >= 0 && !isOpen(main.bars[at], main.bars[at - 1])) at--;
     if (at >= 0) return goBack(main.bars[at][TIME]);
-    let open = dayStart(marketTime()) + 15.5 * HOUR;  // Not loaded yet, so count back to a weekday
-    while (open >= marketTime() || [0, 6].includes(new Date(open * 1000).getUTCDay())) open -= DAY;
+    let open = dayStart(marketTime()) + offset;  // Not loaded yet, so count back. No trading day starts on a Friday or Saturday
+    while (open >= marketTime() || [5, 6].includes(new Date(dayStart(open) * 1000).getUTCDay())) open -= DAY;
     goBack(open);
   }
   function goBack(time) {
@@ -1728,6 +1745,13 @@ function startReplay(desk, setup) {
     closeMenus();
     jumpTo(time);
   });
+  find("jump-to").oninput = (event) => {
+    if (!event.target.value) return;  // Not filled in completely yet
+    picks.goal = event.target.value.slice(11, 16);
+    keep();
+    showGoal();
+  };
+  find("jump-to").closest("details").ontoggle = showGoal;  // You may have switched between 12 and 24 hours
   find("speed").value = picks.speed;
   if (find("speed").selectedIndex < 0) find("speed").value = picks.speed = "3";
   find("speed").onchange = (event) => { picks.speed = event.target.value; keep(); event.target.blur(); };
@@ -1913,7 +1937,8 @@ function startReplay(desk, setup) {
       save();
     }
     wake();
-    find("jump-to").value = new Date(marketTime() * 1000).toISOString().slice(0, 16);
+    find("jump-to").value = new Date(marketTime() * 1000).toISOString().slice(0, 11) + picks.goal;
+    showGoal();
     if (location.hash === "#results") showResults(true);
   })();
 }
