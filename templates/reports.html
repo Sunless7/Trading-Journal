@@ -10,8 +10,10 @@
 {% endmacro %}
 
 {% block content %}
-<h1>Reports</h1>
-{{ period_picker("reports", view, period, {"by": grouping}) }}
+<div class="title">
+  <h1>Reports</h1>
+  {{ period_picker("reports", view, period, {"by": grouping}) }}
+</div>
 
 {% if stand_outs.good or stand_outs.bad %}
 <div class="columns stand-outs">

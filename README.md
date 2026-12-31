@@ -2,7 +2,7 @@
 
 A free trading journal that runs on your own computer. Built with Python and Flask.
 
-![The dashboard with stat cards, a month calendar, the journal score and the running P&L](pictures/dashboard.png)
+![The dashboard with your account as a candle chart, your main numbers and today's rules](pictures/dashboard.png)
 
 | Replay old futures prices | See what works and what costs you |
 |---|---|
@@ -10,8 +10,8 @@ A free trading journal that runs on your own computer. Built with Python and Fla
 
 The pictures show sample data, not real results.
 
-- **Dashboard**: stat cards, a month calendar, a score from 0 to 100, your running P&L, streaks and weekdays, by week,
-  month, year or in total, in dark or light mode
+- **Dashboard**: your account as a chart with one candle per trading day, a month calendar, a score from 0 to 100,
+  streaks and weekdays, by week, month, year or in total, in dark or light mode
 - **Trades**: log side, size, prices, risk, mistakes and notes. For futures the P&L is worked out from your prices.
   Filter the list, or tick a few trades and change them together
 - **Rules**: your own daily checklist and limits, with streaks and whether keeping your rules pays off

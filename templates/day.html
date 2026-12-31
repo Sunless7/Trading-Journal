@@ -22,6 +22,7 @@
   {% endif %}
 </section>
 
+<div class="columns">
 {% if checklist and checklist.total %}
 <section class="panel">
   <h2>Rules</h2>
@@ -36,4 +37,5 @@
     <div class="actions"><button class="button">Save note</button><button type="button" class="button quiet" data-template hidden>Start with questions</button>{% if saved %}<span role="status">Note saved</span>{% endif %}</div>
   </form>
 </section>
+</div>
 {% endblock %}

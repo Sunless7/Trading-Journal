@@ -14,10 +14,11 @@
 <body class="{% block page %}{% endblock %}">
   <!-- The sidebar is written once here and shows on every page -->
   <nav>
-    <div class="brand">{{ journal_name }}</div>
+    <div class="brand"><img src="{{ url_for('static', filename='icon.svg') }}" alt="">{{ journal_name }}</div>
     <a href="{{ url_for('add_trade') }}" class="button">Add trade</a>
     <a href="{{ url_for('import_page') }}" class="button quiet">Import trades</a>
     <!-- The last part of each line is the drawing of its icon -->
+    <div class="links">
     {% for page, name, icon in [
         ("dashboard", "Dashboard", "M4 4h7v9H4zM15 4h5v5h-5zM15 13h5v7h-5zM4 17h7v3H4z"),
         ("trade_log", "Trades", "M4 6h16M4 12h16M4 18h10"),
@@ -28,6 +29,7 @@
         ("settings", "Settings", "M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4")] %}
       <a href="{{ url_for(page) }}" {% if request.endpoint == page %}class="active" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ name }}</a>
     {% endfor %}
+    </div>
     <button type="button" class="theme">Light mode</button>
   </nav>
 

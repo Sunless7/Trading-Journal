@@ -2,6 +2,7 @@
 # The basic maths lives in your own functions.py, the newer maths in stats.py.
 import calendar
 import json
+import math
 import os
 import re
 import uuid
@@ -282,71 +283,62 @@ def pnl_by_day(trades_list):  # Adds up the P&L and number of trades for each da
     return days
 
 
+def round_numbers(lowest, highest):  # A few round numbers between the two, like the prices beside a chart
+    spread = highest - lowest
+    if not 0 < spread < float("inf"):
+        return [0]
+    size = 10 ** math.floor(math.log10(spread))
+    step = max(0.01, next(size * part for part in (0.2, 0.5, 1, 2) if spread / (size * part) <= 5))
+    return [count * step for count in range(math.ceil(lowest / step), math.floor(highest / step) + 1)]
+
+
 def build_chart(trades_list):
-    # Every position is a percentage (0 to 100) of the drawing, so it fits any screen size
-    days = pnl_by_day(trades_list)
-    if not days:
+    # Your account as a chart, with one candle per day. It opens at the total you had before that day and
+    # closes at the total after it. The thin line shows how far the total went up and down in between.
+    dated = [trade for trade in reversed(newest_first(trades_list)) if parse_date(trade["date"])]
+    if not dated:
         return None
 
-    # Running total: start at 0, then add each day in date order
+    points = []
     total = 0
-    values = [0]
-    for day in sorted(days):
-        total += days[day]["pnl"]
-        values.append(total)
+    for trade in dated:
+        day = parse_date(trade["date"])
+        if not points or points[-1]["day"] != day:
+            points.append({"day": day, "pnl": 0, "count": 0, "open": total, "total": total, "high": total, "low": total})
+        total += trade["pnl"]
+        candle = points[-1]
+        candle["pnl"] += trade["pnl"]
+        candle["count"] += 1
+        candle["total"] = total
+        candle["high"] = max(candle["high"], total)
+        candle["low"] = min(candle["low"], total)
 
-    highest = max(values)
-    lowest = min(values)
+    highest = max(candle["high"] for candle in points)
+    lowest = min(candle["low"] for candle in points)
     spread = (highest - lowest) or 1
 
+    # Every position is a percentage (0 to 100) of the drawing, so it fits any screen size
     def y_of(value):  # In a drawing, 0 is the TOP, so bigger numbers need a smaller y
         return round(5 + (highest - value) / spread * 90, 2)
 
-    slot = 100 / len(values)
+    slot = 100 / max(len(points), 12)  # A few candles start on the left, like on a new chart
+    for index, candle in enumerate(points):
+        candle["x"] = round((index + 0.5) * slot, 3)
+        candle["y"] = y_of(candle["total"])
+        candle["high_y"] = y_of(candle["high"])
+        candle["low_y"] = y_of(candle["low"])
+        candle["body_y"] = y_of(max(candle["open"], candle["total"]))
+        candle["body_end"] = y_of(min(candle["open"], candle["total"]))
 
-    def x_of(index):
-        return round((index + 0.5) * slot, 3)
-
-    # The bars under the line: one per day, up for a profit and down for a loss
-    top = max(0, max(info["pnl"] for info in days.values()))
-    bottom = min(0, min(info["pnl"] for info in days.values()))
-    bar_spread = (top - bottom) or 1
-    bar_zero = top / bar_spread * 100
-
-    points = []
-    for index, day in enumerate(sorted(days), start=1):
-        pnl = days[day]["pnl"]
-        size = abs(pnl) / bar_spread * 100
-        points.append({
-            "day": day, "pnl": pnl, "count": days[day]["count"], "total": values[index],
-            "x": x_of(index), "y": y_of(values[index]),
-            "bar_top": round(bar_zero - size if pnl > 0 else bar_zero, 2),
-            "bar_size": round(size, 2),
-        })
-
-    # Label 0, plus the highest and lowest value when they are not too close to it
-    labels = [{"y": y_of(0), "value": 0}]
-    for value in (highest, lowest):
-        if abs(y_of(value) - y_of(0)) > 12:
-            labels.append({"y": y_of(value), "value": value})
-
-    # The same for the bars: 0, the best day and the worst day
-    bar_labels = [{"y": bar_zero, "value": 0}]
-    for y, value in ((0, top), (100, bottom)):
-        if abs(y - bar_zero) > 12:
-            bar_labels.append({"y": y, "value": value})
-
-    line = " ".join(f"{x_of(index)},{y_of(value)}" for index, value in enumerate(values))
+    line = " ".join(f"{candle['x']},{candle['y']}" for candle in points)
     return {
         "points": points,
-        "line": line,
-        "area": f"{x_of(0)},{y_of(0)} {line} {x_of(len(values) - 1)},{y_of(0)}",
         "slot": round(slot, 3),
         "zero_y": y_of(0),
-        "bar_zero": round(bar_zero, 2),
-        "labels": labels,
-        "bar_labels": bar_labels,
-        "final": total,
+        "labels": [{"y": y_of(value), "value": value} for value in round_numbers(lowest, highest)],
+        # Too many days for candles? Then the page draws a line instead
+        "line": line if len(points) > 160 else None,
+        "area": f"{points[0]['x']},{y_of(0)} {line} {points[-1]['x']},{y_of(0)}",
     }
 
 

@@ -13,7 +13,7 @@ const JOURNAL_LOOK = {
   sound: true, volumeOf: 50, tone: "Bell", orders: true, reverse: true, preview: false,
   positionText: "money", bracketText: "money", marks: true, markText: false, wide: true, side: "right",
   alertLines: true, alertColor: "#d9982b", alertSound: true, alertVolume: 50, alertPause: true, hideMessages: true,
-  breaks: false, breakColor: "#3f6fd0", asia: "#6a4bf0", london: "#6a4bf0", am: "#d9982b", lunch: "#8c889f", pm: "#d9982b",
+  breaks: false, breakColor: "#3f6fd0", asia: "#8f7cff", london: "#8f7cff", am: "#d9982b", lunch: "#8c889f", pm: "#d9982b",
 };
 // Gray canvas, light blue and gray candles with black edges, no grid
 const TRADINGVIEW_LOOK = {

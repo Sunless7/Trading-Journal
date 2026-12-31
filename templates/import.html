@@ -8,7 +8,8 @@
   <a href="{{ url_for('trade_log') }}">See your trades</a></p></div>
 {% endfor %}
 
-<section class="panel medium">
+<div class="columns pairs start">
+<section class="panel">
   <h2>From TradingView</h2>
   <ol class="steps">
     <li>Open the Paper Trading panel under your chart.</li>
@@ -29,16 +30,17 @@
   <p>Export your closed trades as a CSV file. It needs a symbol, a date and a profit or loss for each trade.</p>
 </section>
 
-<form method="post" enctype="multipart/form-data" class="panel add medium">
+<form method="post" enctype="multipart/form-data" class="panel add">
   <label>Files <input type="file" name="file" accept=".csv,.txt,.tsv,.zip,text/csv" multiple required>
     <small>CSV or zip. You can also drag them onto this box</small></label>
   <label>Strategy for these trades <input name="strategy" placeholder="Leave empty to use “Imported”">
     <small>You can change it on each trade later</small></label>
-  <div class="actions"><button class="button">Preview trades</button><span class="hint">Nothing is saved yet</span></div>
+  <div class="actions"><button class="button">Preview trades</button><span class="empty">Nothing is saved yet</span></div>
 </form>
+</div>
 
 {% if imports %}
-<section class="panel medium">
+<section class="panel">
   <h2>Past imports</h2>
   <div class="scroll"><table>
     <tr><th>Imported</th><th>File</th><th class="number">Trades</th><th class="number">P&amp;L</th><th></th></tr>

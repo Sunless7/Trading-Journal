@@ -4,14 +4,8 @@
 {% block content %}
 <h1>Settings</h1>
 {{ restore_box(deleted, "settings") }}
-<section class="panel narrow">
-  <form method="post" class="add">
-    <label>Journal name <input name="name" value="{{ journal_name }}" maxlength="40" placeholder="Journal"></label>
-    <button class="button">Save</button>
-  </form>
-</section>
-
-<section class="panel narrow" id="backup">
+<div class="columns pairs start">
+<section class="panel" id="backup">
   <h2>Backup</h2>
   {% if done %}<p class="done" role="status">Put back {{ done.trades }} trade{{ "s" if done.trades != 1 }}, {{ done.notes }} daily note{{ "s" if done.notes != 1 }} and {{ done.sessions }} backtest session{{ "s" if done.sessions != 1 }}. Anything you already had stayed as it was.</p>{% endif %}
   {% if problem %}<p class="errors" role="alert">{{ problem }}</p>{% endif %}
@@ -20,18 +14,28 @@
     {% if trade_count %}<a href="{{ url_for('trades_file') }}" download>Trades for Excel</a>{% endif %}</div>
   <form method="post" action="{{ url_for('backup') }}" enctype="multipart/form-data" class="add spaced">
     <label>Put back a backup <input type="file" name="file" accept=".zip" required></label>
-    <button class="button quiet">Put back</button>
+    <div class="actions"><button class="button quiet">Put back</button></div>
     <p class="hint">This only adds what is missing. It never deletes or changes what you have now.</p>
   </form>
 </section>
 
-<section class="panel narrow">
+<div>
+<section class="panel">
+  <form method="post" class="add">
+    <label>Journal name <input name="name" value="{{ journal_name }}" maxlength="40" placeholder="Journal"></label>
+    <div class="actions"><button class="button">Save name</button></div>
+  </form>
+</section>
+
+<section class="panel">
   <h2>Reset journal</h2>
-  <p>Start again with an empty journal. This deletes your {{ trade_count }} trade{{ "s" if trade_count != 1 }}, {{ note_count }} daily note{{ "s" if note_count != 1 }} the days you ticked your rules, and journal name. The rules themselves and backtesting stay.</p>
+  <p>Start again with an empty journal. This deletes your {{ trade_count }} trade{{ "s" if trade_count != 1 }}, {{ note_count }} daily note{{ "s" if note_count != 1 }}, the days you ticked your rules, and the journal name. The rules themselves and backtesting stay.</p>
   <form method="post" action="{{ url_for('clear') }}" class="spaced"
         onsubmit="return confirm('Reset your journal? This deletes all trades, daily notes, ticked days and the journal name. You can put them back afterwards.')">
     <input type="hidden" name="what" value="everything">
     <button class="delete">Reset journal</button>
   </form>
 </section>
+</div>
+</div>
 {% endblock %}
