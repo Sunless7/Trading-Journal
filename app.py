@@ -24,7 +24,7 @@ from journal_data import (DamagedFile, SCREENSHOT_NAME, SCREENSHOTS_FOLDER, buil
                           delete_screenshots, find_trade, forget_deleted, get_period, load_deleted, load_name,
                           load_notes, load_rules, load_trades, new_id, newest_first, parse_date, picture_type,
                           restore_deleted, save_name, save_note, save_screenshot, save_trades,
-                          screenshot_names, search_trades, trades_between)
+                          screenshot_names, search_trades, tidy, trades_between)
 from stats import (GROUPINGS, breakdown, dashboard_numbers, filter_trades, get_stats, journal_score, r_multiple,
                    stand_outs)
 
@@ -69,6 +69,7 @@ def add_journal_name():
 
 @app.template_filter("money")
 def money(value):  # 290 -> +$290.00, -10 -> -$10.00, 0 -> $0.00
+    value = round(value, 2)
     if value > 0:
         return f"+${value:,.2f}"
     if value < 0:
@@ -91,6 +92,7 @@ def short_money(value):  # For small spaces: 188.63 -> +$189, -37.5 -> -$37.50, 
 
 @app.template_filter("tone")
 def tone(value):  # Which colour class to use in style.css
+    value = round(value, 2)
     if value > 0:
         return "win"
     if value < 0:
@@ -648,7 +650,7 @@ def import_page():  # First you pick your files, then you check the preview, the
         "import_preview.html", table=table, files=files, notes=notes, overlap=overlap, kind=kind, headers=headers, columns=columns,
         labels=COLUMN_LABELS, order=order, strategy=strategy, symbol=symbol, skip_zero=skip_zero,
         missing=missing, result=result, fresh=newest_first(fresh), known=known,
-        total=sum(trade["pnl"] for trade in fresh), checked=checked, changed=wants_import,
+        total=tidy(sum(trade["pnl"] for trade in fresh)), checked=checked, changed=wants_import,
     )
 
 

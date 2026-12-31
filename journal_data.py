@@ -268,6 +268,10 @@ def search_trades(trades_list, text):  # Looks in the symbol, strategy, side, mi
     return found
 
 
+def tidy(amount):  # Computers make 0.1 + 0.2 - 0.3 a tiny bit more than 0. This takes such leftovers off
+    return round(amount, 6)
+
+
 def pnl_by_day(trades_list):  # Adds up the P&L and number of trades for each day
     days = {}
     for trade in trades_list:
@@ -276,7 +280,7 @@ def pnl_by_day(trades_list):  # Adds up the P&L and number of trades for each da
             continue
         if day not in days:
             days[day] = {"pnl": 0, "count": 0, "wins": 0}
-        days[day]["pnl"] += trade["pnl"]
+        days[day]["pnl"] = tidy(days[day]["pnl"] + trade["pnl"])
         days[day]["count"] += 1
         if trade["pnl"] > 0:
             days[day]["wins"] += 1
@@ -305,9 +309,9 @@ def build_chart(trades_list):
         day = parse_date(trade["date"])
         if not points or points[-1]["day"] != day:
             points.append({"day": day, "pnl": 0, "count": 0, "open": total, "total": total, "high": total, "low": total})
-        total += trade["pnl"]
+        total = tidy(total + trade["pnl"])
         candle = points[-1]
-        candle["pnl"] += trade["pnl"]
+        candle["pnl"] = tidy(candle["pnl"] + trade["pnl"])
         candle["count"] += 1
         candle["total"] = total
         candle["high"] = max(candle["high"], total)
@@ -364,10 +368,10 @@ def build_calendar(trades_list, notes, year, month):  # A list of weeks, each wi
         shown = [box for box in boxes if box["in_month"] and box["count"]]
         weeks.append({
             "days": boxes,
-            "pnl": sum(box["pnl"] for box in shown),
+            "pnl": tidy(sum(box["pnl"] for box in shown)),
             "count": sum(box["count"] for box in shown),
             "active": len(shown),
         })
 
-    month_total = sum(week["pnl"] for week in weeks)
+    month_total = tidy(sum(week["pnl"] for week in weeks))
     return weeks, month_total

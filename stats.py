@@ -4,7 +4,7 @@ from datetime import datetime
 
 from functions import (calculate_average_loss, calculate_average_win, calculate_profit_factor,
                        calculate_total_pnl, calculate_win_rate, count_trades)
-from journal_data import newest_first, parse_date, pnl_by_day
+from journal_data import newest_first, parse_date, pnl_by_day, tidy
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -37,7 +37,7 @@ def max_drawdown(trades_list):  # The biggest fall of your running total from a 
     days = pnl_by_day(trades_list)
     total = peak = worst = 0
     for day in sorted(days):
-        total += days[day]["pnl"]
+        total = tidy(total + days[day]["pnl"])
         peak = max(peak, total)
         worst = min(worst, total - peak)
     return worst
@@ -55,7 +55,7 @@ def profit_factor_text(trades_list):
 def get_stats(trades_list):
     winning_trades, losing_trades = count_trades(trades_list)
     total_trades = len(trades_list)
-    total_pnl = calculate_total_pnl(trades_list)
+    total_pnl = tidy(calculate_total_pnl(trades_list))
     days = pnl_by_day(trades_list)
     winning_days = sum(1 for info in days.values() if info["pnl"] > 0)
 
@@ -126,7 +126,7 @@ def journal_score(trades_list):
 
     total = peak = 0
     for day in sorted(days):
-        total += days[day]["pnl"]
+        total = tidy(total + days[day]["pnl"])
         peak = max(peak, total)
 
     # With no losses yet there is nothing to divide by, so a profit counts as full marks

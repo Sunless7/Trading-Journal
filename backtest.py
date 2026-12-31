@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from itertools import chain, islice
 from threading import Lock
 
-from journal_data import FOLDER, new_id, parse_date, read_json, write_json
+from journal_data import FOLDER, new_id, parse_date, read_json, tidy, write_json
 from stats import get_stats
 
 PRICES_FOLDER = FOLDER / "prices"
@@ -479,7 +479,7 @@ def start_account(session_id, sent):  # A fresh account. Older trades stay in th
 def account_balance(session):  # What is in the practice account now, or None without an account
     if not session.get("account"):
         return None
-    return session["account"]["balance"] + sum(trade["pnl"] for trade in session["trades"][session["account_from"]:])
+    return tidy(session["account"]["balance"] + sum(trade["pnl"] for trade in session["trades"][session["account_from"]:]))
 
 
 def clean_trade(sent, contract, fees):  # Works out the P&L here, from the prices
@@ -527,7 +527,7 @@ def session_results(session):  # The same stats as your real trades, with the dr
     stats = get_stats(session["trades"])
     total = peak = worst = 0
     for trade in sorted(session["trades"], key=lambda trade: trade["closed"]):
-        total += trade["pnl"]
+        total = tidy(total + trade["pnl"])
         peak = max(peak, total)
         worst = min(worst, total - peak)
     return {**stats, "max_drawdown": worst}
